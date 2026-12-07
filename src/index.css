@@ -1,0 +1,333 @@
+@import "tailwindcss";
+
+@theme {
+  --color-sky-zenith: #030712;
+  --color-sky-mid: #071024;
+  --color-sky-horizon: #0c1936;
+  --color-aurora-emerald: #2ee6a6;
+  --color-aurora-cyan: #22d3ee;
+  --color-aurora-violet: #8b5cf6;
+  --color-milkyway-core: #f5e6c8;
+  --color-nebula-blue: #60a5fa;
+  --color-nebula-amber: #f59e0b;
+  --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    background-color: #030712;
+    color: #f8fafc;
+    font-family: var(--font-sans);
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: transparent;
+    overflow: hidden;
+  }
+
+  ::selection {
+    background-color: rgba(46, 230, 166, 0.24);
+    color: #ecfdf5;
+  }
+
+  /* Deep space subtle scrollbars */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #030712;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.24);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(46, 230, 166, 0.42);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.cosmic-card {
+  background: linear-gradient(155deg, rgba(11, 20, 42, 0.78) 0%, rgba(5, 10, 24, 0.72) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(148, 197, 255, 0.14);
+  box-shadow:
+    0 18px 46px -22px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+}
+
+.cosmic-card-interactive {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms ease,
+    box-shadow 240ms ease,
+    background-color 240ms ease;
+}
+
+.cosmic-card-interactive:hover {
+  transform: translateY(-3px);
+  border-color: rgba(46, 230, 166, 0.36);
+  box-shadow:
+    0 24px 56px -22px rgba(2, 6, 23, 0.92),
+    0 0 32px -12px rgba(46, 230, 166, 0.2),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.1);
+}
+
+.aurora-gradient-text {
+  background: linear-gradient(110deg, #f8fafc 0%, #99f6e4 36%, #7dd3fc 68%, #c4b5fd 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.milkyway-divider {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(148, 197, 255, 0.14) 20%,
+    rgba(46, 230, 166, 0.32) 50%,
+    rgba(139, 92, 246, 0.18) 80%,
+    transparent 100%
+  );
+}
+
+/* CSS multi-nebula + Milky Way fallback when WebGL is unavailable or context lost */
+.aurora-fallback-bg {
+  background:
+    radial-gradient(ellipse 64% 42% at 46% 32%, rgba(46, 230, 166, 0.19), transparent 64%),
+    radial-gradient(ellipse 52% 38% at 18% 44%, rgba(34, 211, 238, 0.16), transparent 62%),
+    radial-gradient(ellipse 58% 44% at 76% 34%, rgba(139, 92, 246, 0.2), transparent 65%),
+    radial-gradient(ellipse 50% 34% at 24% 76%, rgba(245, 158, 11, 0.11), transparent 64%),
+    radial-gradient(ellipse 46% 32% at 72% 74%, rgba(96, 165, 250, 0.14), transparent 64%),
+    radial-gradient(ellipse 115% 32% at 50% 48%, rgba(245, 230, 200, 0.085), transparent 62%),
+    linear-gradient(152deg, #020614 0%, #07122a 48%, #04091a 100%);
+}
+
+.cosmic-vignette {
+  background: radial-gradient(
+    ellipse 88% 86% at 50% 50%,
+    transparent 50%,
+    rgba(2, 6, 18, 0.36) 82%,
+    rgba(2, 5, 14, 0.68) 100%
+  );
+}
+
+/* ==================== 3D ORBIT UNIVERSE STAGE & GALAXY LABELS ==================== */
+.universe-stage[data-interactive="true"] {
+  cursor: grab;
+  touch-action: none;
+}
+
+.universe-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.universe-labels {
+  pointer-events: none;
+  transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.universe-labels[data-hidden="true"] {
+  opacity: 0;
+}
+
+.nebula-hit {
+  pointer-events: auto;
+  will-change: transform;
+}
+
+.universe-labels[data-hidden="true"] .nebula-hit {
+  pointer-events: none;
+}
+
+.nebula-focus-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 1.5px solid transparent;
+  transition: border-color 220ms ease, box-shadow 220ms ease;
+  pointer-events: none;
+}
+
+.nebula-hit:focus-visible .nebula-focus-ring {
+  border-color: rgba(46, 230, 166, 0.85);
+  box-shadow: 0 0 26px rgba(46, 230, 166, 0.38);
+}
+
+.nebula-plate {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, var(--plate-y, 26px));
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 10px 26px -12px rgba(0, 0, 0, 0.92);
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease,
+    opacity 240ms ease;
+}
+
+.nebula-hit:hover .nebula-plate,
+.nebula-hit:focus-visible .nebula-plate {
+  background-color: rgba(8, 18, 42, 0.88);
+}
+
+.nebula-tooltip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, calc(-1 * var(--plate-y, 26px) - 100% - 10px));
+  width: 236px;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(186, 230, 253, 0.22);
+  background: rgba(4, 10, 26, 0.94);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  box-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.96);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 200ms ease, visibility 200ms ease;
+}
+
+.nebula-hit:hover .nebula-tooltip,
+.nebula-hit:focus-visible .nebula-tooltip {
+  opacity: 1;
+  visibility: visible;
+}
+
+.universe-stage.is-dragging .nebula-tooltip {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+/* ==================== DEPTH-OF-FIELD OVERLAY REVEAL / CONCEAL ==================== */
+@keyframes depthBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes depthBackdropOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes depthPanelReveal {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(14px);
+    filter: blur(12px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes depthPanelConceal {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.94) translateY(8px);
+    filter: blur(10px);
+  }
+}
+
+.depth-stage.is-revealing .depth-backdrop {
+  animation: depthBackdropIn 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.depth-stage.is-revealing .depth-panel {
+  animation: depthPanelReveal 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.depth-stage.is-concealing .depth-backdrop {
+  animation: depthBackdropOut 400ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  pointer-events: none;
+}
+
+.depth-stage.is-concealing .depth-panel {
+  animation: depthPanelConceal 400ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+/* SVG architecture diagram ambient motion */
+@keyframes flowDash {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+@keyframes softPulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.svg-flow-line {
+  stroke-dasharray: 6 8;
+  animation: flowDash 2.6s linear infinite;
+}
+
+.svg-star-pulse {
+  animation: softPulse 3.4s ease-in-out infinite;
+}
+
+[data-calm="true"] .svg-flow-line,
+[data-calm="true"] .svg-star-pulse,
+[data-calm="true"] .depth-stage .depth-backdrop,
+[data-calm="true"] .depth-stage .depth-panel {
+  animation: none !important;
+}
+
+[data-calm="true"] .cosmic-card-interactive {
+  transition: border-color 180ms ease;
+}
+
+[data-calm="true"] .cosmic-card-interactive:hover {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .svg-flow-line,
+  .svg-star-pulse,
+  .depth-stage .depth-backdrop,
+  .depth-stage .depth-panel {
+    animation: none !important;
+  }
+  .cosmic-card-interactive {
+    transition: border-color 180ms ease;
+  }
+  .cosmic-card-interactive:hover {
+    transform: none;
+  }
+}

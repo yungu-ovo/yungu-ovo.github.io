@@ -1,0 +1,32 @@
+{
+  "name": "yungu-ovo-github-io",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "yungu — AI 全栈与 AI Agent 工程师个人作品集（极光 · 银河 · 深空主题）",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check:privacy": "node scripts/check-privacy.mjs",
+    "verify": "pnpm run check:privacy && pnpm run typecheck && pnpm run test && pnpm run build && pnpm run check:privacy -- --include-dist"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "tailwindcss": "^4.1.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.2",
+    "vitest": "^3.1.2"
+  }
+}
