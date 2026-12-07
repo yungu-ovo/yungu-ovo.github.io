@@ -103,4 +103,32 @@ describe('3D universe camera & galaxy world layout', () => {
     expect(resolveHashView('#project/non-existent')).toEqual({ kind: 'starfield' });
     expect(resolveHashView('')).toEqual({ kind: 'starfield' });
   });
+
+  it('frames all 11 nebulae within safe HUD bounds across desktop, laptop, and mobile viewports', () => {
+    const defs = buildGalaxyDefs();
+    const pt: ScreenPoint = { x: 0, y: 0, depth: 0 };
+    const viewports: [number, number, number, number][] = [
+      [1440, 900, 76, 828],
+      [1280, 720, 76, 648],
+      [1024, 768, 76, 696],
+      [390, 844, 116, 772],
+    ];
+
+    for (const [w, h, topHud, botHud] of viewports) {
+      const pose = getDefaultPose(w, h);
+      const basis = computeBasis(pose);
+      const focal = getFocalLength(w, h);
+      const compactMob = w < 640;
+      for (const d of defs) {
+        expect(projectPoint(basis, focal, w / 2, h / 2, d.x, d.y, d.z, pt)).toBe(true);
+        const r = Math.round(Math.min(210, Math.max(26, ((d.radius * focal) / pt.depth) * 0.8)) / 2) * 2;
+        const plateTop = pt.y + Math.round(r * (compactMob ? 0.56 : 0.66) + (compactMob ? 3 : 4));
+        const plateBottom = plateTop + (compactMob ? 23 : 38);
+        expect(pt.x, `${w}x${h} ${d.id} x`).toBeGreaterThan(24);
+        expect(pt.x, `${w}x${h} ${d.id} x`).toBeLessThan(w - 24);
+        expect(plateTop, `${w}x${h} ${d.id} plateTop`).toBeGreaterThanOrEqual(topHud);
+        expect(plateBottom, `${w}x${h} ${d.id} plateBottom`).toBeLessThanOrEqual(botHud);
+      }
+    }
+  });
 });

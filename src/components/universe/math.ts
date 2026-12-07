@@ -82,7 +82,16 @@ export function projectPoint(
 
 export const getFocalLength = (width: number, height: number) => Math.min(width, height) * 1.05;
 export const isPortraitViewport = (width: number, height: number) => height > width * 1.08;
-export const getDefaultPose = (width: number, height: number): CameraPose =>
-  isPortraitViewport(width, height)
-    ? { tx: 0, ty: 0, tz: 0, yaw: Math.PI / 2 - 0.2, pitch: 1.02, distance: 1640 }
-    : { tx: 0, ty: 0, tz: 0, yaw: -0.3, pitch: 0.98, distance: 1720 };
+export const getDefaultPose = (width: number, height: number): CameraPose => {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const aspect = w / h;
+  if (isPortraitViewport(w, h)) {
+    const distance = Math.round(clamp(2080 + (0.62 - Math.min(aspect, 0.62)) * 1050, 2060, 2480));
+    return { tx: -10, ty: 0, tz: -10, yaw: Math.PI / 2 - 0.16, pitch: 1.24, distance };
+  }
+  const narrowBoost = Math.max(0, 1.55 - aspect) * 620;
+  const shortBoost = Math.max(0, 820 - h) * 1.15;
+  const distance = Math.round(clamp(2120 + narrowBoost + shortBoost, 2100, 2850));
+  return { tx: -25, ty: 0, tz: 115, yaw: -0.22, pitch: 1.08, distance };
+};

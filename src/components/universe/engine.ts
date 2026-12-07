@@ -14,12 +14,19 @@ export interface UniverseEngineOptions {
   initialFocusId?: string | null;
   calm?: boolean;
   onFrame?: (frames: readonly NebulaScreenFrame[]) => void;
+  onViewMovedChange?: (moved: boolean) => void;
+}
+
+export interface FlightCallbacks {
+  revealAt?: number;
+  onReveal?: () => void;
 }
 
 type RGB = [number, number, number];
 interface Flight {
   from: CameraPose; to: CameraPose; start: number; duration: number; arc: number;
   dofFrom: number; dofTo: number; fromFocus: string | null; toFocus: string | null;
+  revealAt: number; revealed: boolean; onReveal?: () => void;
   resolve: (completed: boolean) => void;
 }
 interface GalaxyRuntime { def: GalaxyDef; pal: { p: RGB; s: RGB; k: RGB; hex: string }; seedFrac: number; frame: NebulaScreenFrame; }
@@ -128,6 +135,7 @@ function buildGeometry(q: number) {
 export class UniverseEngine {
   private readonly canvas: HTMLCanvasElement;
   private readonly onFrame?: (frames: readonly NebulaScreenFrame[]) => void;
+  private readonly onViewMovedChange?: (moved: boolean) => void;
   private readonly galaxies: GalaxyRuntime[];
   private readonly byId = new Map<string, GalaxyRuntime>();
   private readonly frames: NebulaScreenFrame[];
@@ -151,7 +159,7 @@ export class UniverseEngine {
   private dirty = true; private rafId = 0; private lastNow = 0; private destroyed = false;
 
   constructor(opts: UniverseEngineOptions) {
-    this.canvas = opts.canvas; this.onFrame = opts.onFrame; this.calm = Boolean(opts.calm);
+    this.canvas = opts.canvas; this.onFrame = opts.onFrame; this.onViewMovedChange = opts.onViewMovedChange; this.calm = Boolean(opts.calm);
     this.galaxies = buildGalaxyDefs().map((def) => {
       const rt: GalaxyRuntime = {
         def, pal: PALETTES[def.accent], seedFrac: (def.seed % 10000) / 10000,
@@ -186,13 +194,34 @@ export class UniverseEngine {
   setCalm(calm: boolean) { if (this.calm !== calm) { this.calm = calm; this.wake(); } }
   setHovered(id: string | null) { if (this.hoveredId !== id) { this.hoveredId = id; this.wake(); } }
   setDimmed(ids: Iterable<string>) { this.dimmed = new Set(ids); this.wake(); }
-  canOrbit() { return this.interactive && this.mode === 'overview' && !this.flight; }
+  canOrbit() { return this.interactive && (this.mode === 'overview' || (this.flight !== null && this.flight.toFocus === null)); }
+  isViewMoved() { return this.userMoved; }
   setInteractive(v: boolean) { this.interactive = v; if (!v) { this.dragging = false; this.velYaw = this.velPitch = 0; } this.wake(); }
+
+  private setUserMoved(moved: boolean) {
+    if (this.userMoved !== moved) {
+      this.userMoved = moved;
+      this.onViewMovedChange?.(moved);
+    }
+  }
+
+  private cancelReturnFlight() {
+    if (this.flight && this.flight.toFocus === null) {
+      const f = this.flight;
+      this.flight = null;
+      this.mode = 'overview';
+      this.focusId = null;
+      this.dof = 0;
+      this.zoomTarget = this.pose.distance;
+      f.resolve(false);
+    }
+  }
 
   beginDrag(): boolean {
     if (!this.canOrbit()) return false;
+    this.cancelReturnFlight();
     this.dragging = true; this.velYaw = this.velPitch = 0;
-    this.lastOrbitAt = performance.now(); this.userMoved = true;
+    this.lastOrbitAt = performance.now(); this.setUserMoved(true);
     this.wake(); return true;
   }
 
@@ -216,35 +245,47 @@ export class UniverseEngine {
 
   nudge(dYaw: number, dPitch: number) {
     if (!this.canOrbit()) return;
+    this.cancelReturnFlight();
     this.velYaw += dYaw * 4.2; this.velPitch += dPitch * 4.2;
-    this.lastInteract = performance.now(); this.userMoved = true; this.wake();
+    this.lastInteract = performance.now(); this.setUserMoved(true); this.wake();
   }
 
   zoomBy(factor: number) {
     if (!this.canOrbit()) return;
+    this.cancelReturnFlight();
     this.zoomTarget = clamp(this.zoomTarget * factor, DISTANCE_MIN, DISTANCE_MAX);
-    this.lastInteract = performance.now(); this.userMoved = true; this.wake();
+    this.lastInteract = performance.now(); this.setUserMoved(true); this.wake();
   }
 
   resetView(instant = false): Promise<boolean> {
     if (this.mode === 'focused') return Promise.resolve(false);
     const to = getDefaultPose(this.width, this.height);
-    this.homePose = { ...to }; this.userMoved = false;
-    return this.startFlight(to, instant ? 0 : 1500, 0.04, 0, null, null);
+    this.homePose = { ...to }; this.setUserMoved(false);
+    return this.startFlight(to, instant ? 0 : 760, 0.04, 0, null, null);
   }
 
-  flyTo(id: string, instant = false): Promise<boolean> {
+  flyTo(id: string, instant = false, callbacks?: FlightCallbacks): Promise<boolean> {
     const g = this.byId.get(id);
     if (!g) return Promise.resolve(false);
     if (this.mode === 'overview' && !this.flight) this.homePose = { ...this.pose, distance: this.zoomTarget };
     const fromFocus = this.flight ? this.flight.toFocus : this.focusId;
     const to = getFocusPose(g.def, this.pose.yaw);
     const dist = Math.hypot(to.tx - this.pose.tx, to.ty - this.pose.ty, to.tz - this.pose.tz);
-    return this.startFlight(to, instant ? 0 : clamp(1350 + dist * 0.6, 1500, 2600), fromFocus && fromFocus !== id ? 0.6 : 0.06, 1, id, fromFocus);
+    const duration = instant ? 0 : clamp(620 + dist * 0.22, 660, 940);
+    const arc = fromFocus && fromFocus !== id ? 0.34 : 0.05;
+    return this.startFlight(to, duration, arc, 1, id, fromFocus, callbacks);
   }
 
-  flyHome(instant = false): Promise<boolean> {
-    return this.startFlight({ ...this.homePose }, instant ? 0 : 1700, 0.05, 0, null, this.flight ? this.flight.toFocus : this.focusId);
+  flyHome(instant = false, callbacks?: FlightCallbacks): Promise<boolean> {
+    return this.startFlight(
+      { ...this.homePose },
+      instant ? 0 : 620,
+      0.04,
+      0,
+      null,
+      this.flight ? this.flight.toFocus : this.focusId,
+      callbacks,
+    );
   }
 
   destroy() {
@@ -323,6 +364,7 @@ export class UniverseEngine {
 
   private wake() { this.dirty = true; this.schedule(); }
   private needsLoop() {
+    if (this.mode === 'focused' && !this.flight) return false;
     return Boolean(this.flight || this.dragging || Math.abs(this.velYaw) > 1e-4 || Math.abs(this.velPitch) > 1e-4
       || (this.mode === 'overview' && Math.abs(this.zoomTarget - this.pose.distance) > 0.25) || !this.calm);
   }
@@ -331,11 +373,19 @@ export class UniverseEngine {
     this.lastNow = performance.now(); this.rafId = requestAnimationFrame(this.tick);
   }
 
-  private startFlight(to: CameraPose, duration: number, arc: number, dofTo: number, toFocus: string | null, fromFocus: string | null) {
+  private startFlight(
+    to: CameraPose, duration: number, arc: number, dofTo: number,
+    toFocus: string | null, fromFocus: string | null, callbacks?: FlightCallbacks,
+  ) {
     if (this.flight) { const prev = this.flight; this.flight = null; prev.resolve(false); }
     this.dragging = false; this.velYaw = this.velPitch = 0;
+    const revealAt = callbacks?.revealAt ?? 1;
     return new Promise<boolean>((resolve) => {
-      this.flight = { from: { ...this.pose }, to, start: performance.now(), duration, arc, dofFrom: this.dof, dofTo, fromFocus, toFocus, resolve };
+      this.flight = {
+        from: { ...this.pose }, to, start: performance.now(), duration, arc,
+        dofFrom: this.dof, dofTo, fromFocus, toFocus,
+        revealAt, revealed: false, onReveal: callbacks?.onReveal, resolve,
+      };
       this.mode = 'flying';
       if (duration <= 0) { this.update(0, performance.now()); this.render(); } else this.wake();
     });
@@ -383,6 +433,10 @@ export class UniverseEngine {
       const t = f.duration <= 0 ? 1 : clamp((now - f.start) / f.duration, 0, 1), e = easeInOutCubic(t);
       this.pose = interpolatePose(f.from, f.to, e, f.arc);
       this.dof = lerp(f.dofFrom, f.dofTo, e); this.flightProg = e;
+      if (!f.revealed && t >= f.revealAt) {
+        f.revealed = true;
+        f.onReveal?.();
+      }
       if (t >= 1) {
         this.pose = { ...f.to }; this.flight = null; this.focusId = f.toFocus;
         this.mode = f.toFocus ? 'focused' : 'overview'; this.dof = f.dofTo;
@@ -400,12 +454,11 @@ export class UniverseEngine {
           this.velYaw = Math.abs(this.velYaw * dec) <= 1e-4 ? 0 : this.velYaw * dec;
           this.velPitch = Math.abs(this.velPitch * dec) <= 1e-4 ? 0 : this.velPitch * dec;
         }
-        if (!this.calm && this.interactive && now - this.lastInteract > 3200) this.pose.yaw += 0.02 * dt;
+        // Pause idle auto-rotation whenever the user hovers/focuses a nebula so targets never drift away
+        if (!this.calm && this.interactive && !this.hoveredId && now - this.lastInteract > 3200) this.pose.yaw += 0.018 * dt;
       }
       const diff = this.zoomTarget - this.pose.distance;
       this.pose.distance = Math.abs(diff) > 0.25 ? this.pose.distance + diff * (1 - Math.exp(-dt * 7)) : this.zoomTarget;
-    } else if (this.mode === 'focused' && !this.calm) {
-      this.pose.yaw += 0.03 * dt;
     }
   }
 
@@ -511,13 +564,28 @@ export class UniverseEngine {
   private renderFallback2D() {
     const ctx = this.ctx2d!;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); ctx.clearRect(0, 0, this.width, this.height);
+    // Subtle fallback background stars so non-WebGL view remains cosmic
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.42)';
+    const rand = mulberry32(0x2d57a2);
+    for (let i = 0; i < 120; i++) {
+      const sx = rand() * this.width, sy = rand() * this.height, sr = 0.6 + rand() * 1.3;
+      ctx.globalAlpha = 0.22 + rand() * 0.55;
+      ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.globalCompositeOperation = 'lighter';
     for (const g of this.galaxies) {
       if (!g.frame.visible) continue;
       const rad = Math.max(18, g.frame.radius), gr = ctx.createRadialGradient(g.frame.x, g.frame.y, 0, g.frame.x, g.frame.y, rad);
+      const hov = this.hoveredId === g.def.id;
       gr.addColorStop(0, '#fff7e6'); gr.addColorStop(0.28, g.pal.hex); gr.addColorStop(1, 'transparent');
-      ctx.globalAlpha = this.dimmed.has(g.def.id) ? 0.25 : 0.72;
+      ctx.globalAlpha = (this.dimmed.has(g.def.id) ? 0.25 : 0.72) * (hov ? 1.2 : 1);
       ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(g.frame.x, g.frame.y, rad, 0, Math.PI * 2); ctx.fill();
+      if (hov) {
+        ctx.globalAlpha = 0.7;
+        ctx.strokeStyle = g.pal.hex;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(g.frame.x, g.frame.y, rad * 0.92, 0, Math.PI * 2); ctx.stroke();
+      }
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }

@@ -13,9 +13,9 @@ const SITE_PILLARS = [
 export function SiteEngineeringModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <ModalShell
-      open={open} onClose={onClose} labelledBy="site-eng-modal-title"
-      backdropClass="fixed inset-0 z-[60] flex items-center justify-center bg-[#020612]/80 p-3 backdrop-blur-md sm:p-6"
-      panelClass="relative flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-emerald-400/25 bg-[#060e21]/95 shadow-[0_30px_90px_-20px_rgba(0,0,0,0.95)]"
+      open={open} onClose={onClose} labelledBy="site-eng-modal-title" animated={true}
+      backdropClass="fixed inset-0 z-[60] flex items-center justify-center bg-[#020612]/70 p-3 backdrop-blur-md sm:p-6"
+      panelClass="relative flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-emerald-400/28 bg-[#050d1f]/95 shadow-[0_30px_90px_-20px_rgba(0,0,0,0.95)]"
     >
       <div className="flex items-start justify-between gap-4 border-b border-sky-200/12 bg-slate-950/75 px-5 py-4 sm:px-6">
         <div>

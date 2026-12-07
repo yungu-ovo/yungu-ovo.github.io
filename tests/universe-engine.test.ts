@@ -132,7 +132,7 @@ describe('WebGL shaders & UniverseEngine lifecycle', () => {
     }
   });
 
-  it('runs unified WebGL pipeline with cached Sky FBO, calm-mode RAF sleep, and calm drag sky sync', () => {
+  it('runs unified WebGL pipeline with cached Sky FBO, calm-mode RAF sleep, and calm drag sky sync', async () => {
     const mock = createMockWebGL();
     const rafQueue: FrameRequestCallback[] = [];
     let now = 1000;
@@ -207,6 +207,23 @@ describe('WebGL shaders & UniverseEngine lifecycle', () => {
     }
     const elapsedMs = Date.now() - t0;
     expect(elapsedMs).toBeLessThan(250);
+
+    // Hovering a nebula pauses idle auto-rotation so targets never drift away under cursor
+    now += 4000;
+    engine.setHovered('globalcare');
+    const yawBefore = engine.getPose().yaw;
+    for (let i = 0; i < 5; i++) {
+      now += 16;
+      rafQueue.shift()?.(now);
+    }
+    expect(engine.getPose().yaw).toBeCloseTo(yawBefore, 6);
+    engine.setHovered(null);
+
+    // Focused settled mode goes to GPU sleep (0 new RAFs queued once instant focus finishes)
+    rafQueue.length = 0;
+    await engine.flyTo('globalcare', true);
+    expect(engine.getMode()).toBe('focused');
+    expect(rafQueue).toHaveLength(0);
 
     engine.destroy();
   });

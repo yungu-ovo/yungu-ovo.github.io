@@ -4,8 +4,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { App } from '../src/App';
 import { CapabilitiesOverlay } from '../src/components/capabilities/CapabilitiesOverlay';
+import { StarfieldDirectory } from '../src/components/directory/StarfieldDirectory';
 import { SpatialHud } from '../src/components/hud/SpatialHud';
-import { ArchitectureDiagram } from '../src/components/project/ArchitectureDiagram';
+import { ArchitectureDiagram, wrapSvgSubtitle } from '../src/components/project/ArchitectureDiagram';
 import { ProjectModal } from '../src/components/project/ProjectModal';
 import { SiteEngineeringModal } from '../src/components/project/SiteEngineeringModal';
 import { CAPABILITY_PILLARS } from '../src/data/capabilities';
@@ -209,5 +210,38 @@ describe('React component render smoke suite', () => {
 
     const diagramHtml = renderToStaticMarkup(<ArchitectureDiagram diagramKey="globalcare" />);
     expect(diagramHtml).toContain('flex flex-wrap items-center justify-between gap-1.5');
+    expect(diagramHtml).toContain('放大');
+  });
+
+  it('renders semantic h1, StarfieldDirectory fast-scan index, adaptive 3-metric grid, and wraps long SVG subtitles cleanly', () => {
+    const appHtml = renderToStaticMarkup(<App />);
+    expect(appHtml).toContain('<h1 ');
+
+    const dirHtml = renderToStaticMarkup(
+      <StarfieldDirectory
+        open={true}
+        activeTrack="all"
+        exploredIds={new Set(['globalcare'])}
+        onTrackChange={() => {}}
+        onClose={() => {}}
+        onSelectProject={() => {}}
+        onOpenCapabilities={() => {}}
+      />,
+    );
+    expect(dirHtml).toContain('星域全景目录');
+    expect(dirHtml).toContain('已探索 1/10');
+    expect(dirHtml).toContain('GlobalCare');
+
+    const spotlight = getProjectBySlug('cookie-app')!;
+    const spotHtml = renderToStaticMarkup(
+      <ProjectModal project={spotlight} maintainerMode={false} onClose={() => {}} />,
+    );
+    expect(spotHtml).toContain('sm:grid-cols-3');
+    expect(spotHtml).not.toContain('role="tablist"');
+
+    const wrapped = wrapSvgSubtitle('Glance 桌面组件 · 本地提醒 · 快捷方式', 162, 10.5);
+    expect(wrapped).toHaveLength(2);
+    expect(wrapped[0]).toBe('Glance 桌面组件');
+    expect(wrapped[1]).toBe('本地提醒 · 快捷方式');
   });
 });

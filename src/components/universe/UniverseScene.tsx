@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react';
-import { Cpu, Lock, Sparkles } from 'lucide-react';
+import { Check, Cpu, Lock, Sparkles } from 'lucide-react';
 import { CAPABILITIES_NEBULA } from '../../data/profile';
 import { PROJECTS } from '../../data/projects';
 import type { NebulaAccent, ProjectTrack } from '../../types/portfolio';
+import { trackUxEvent } from '../../utils/uxTelemetry';
 import { ACCENT_UI } from '../ui';
 import { UniverseEngine, type NebulaScreenFrame } from './engine';
 import { clamp } from './math';
@@ -12,7 +13,7 @@ interface NebulaLabel {
   accent: NebulaAccent; kind: 'core' | 'flagship' | 'spotlight';
   isPublic: boolean; tracks: ProjectTrack[] | null; xPct: number; yPct: number;
 }
-interface LabelCache { vis: boolean; x: number; y: number; r: number; z: number; op: string; tip: string; }
+interface LabelCache { vis: boolean; x: number; y: number; r: number; z: number; op: string; tip: string; px: number; py: number; }
 
 const NEBULA_LABELS: NebulaLabel[] = [
   {
@@ -42,10 +43,15 @@ export interface UniverseSceneProps {
   activeTrack: 'all' | ProjectTrack;
   interactive: boolean;
   initialFocusId: string | null;
+  exploredIds?: ReadonlySet<string>;
   onSelectNebula: (id: string) => void;
+  onViewMovedChange?: (moved: boolean) => void;
+  onResetNotice?: () => void;
 }
 
-export function UniverseScene({ engineRef, calmMode, activeTrack, interactive, initialFocusId, onSelectNebula }: UniverseSceneProps) {
+export function UniverseScene({
+  engineRef, calmMode, activeTrack, interactive, initialFocusId, exploredIds, onSelectNebula, onViewMovedChange, onResetNotice,
+}: UniverseSceneProps) {
   const sectionRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const labelRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -55,10 +61,13 @@ export function UniverseScene({ engineRef, calmMode, activeTrack, interactive, i
   const interactiveRef = useRef(interactive); interactiveRef.current = interactive;
   const selectRef = useRef(onSelectNebula); selectRef.current = onSelectNebula;
   const calmRef = useRef(calmMode); calmRef.current = calmMode;
+  const viewMovedCbRef = useRef(onViewMovedChange); viewMovedCbRef.current = onViewMovedChange;
+  const resetNoticeRef = useRef(onResetNotice); resetNoticeRef.current = onResetNotice;
   const dragRef = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
   const pinchRef = useRef<number | null>(null);
   const suppressClickUntilRef = useRef(0);
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
 
   const dimmedSet = useMemo(
     () => activeTrack === 'all' ? new Set<string>() : new Set(NEBULA_LABELS.filter((l) => l.tracks && !l.tracks.includes(activeTrack)).map((l) => l.id)),
@@ -71,11 +80,14 @@ export function UniverseScene({ engineRef, calmMode, activeTrack, interactive, i
     const applyFrames = (frames: readonly NebulaScreenFrame[]) => {
       if (!interactiveRef.current) return;
       const vw = window.innerWidth;
+      const compactMob = vw < 640;
+      const topClear = vw >= 1024 ? 78 : 118;
+      const plateHalfGuard = compactMob ? 62 : 84;
       for (const fr of frames) {
         const el = labelRefs.current.get(fr.id);
         if (!el) continue;
         let c = cacheRef.current.get(fr.id);
-        if (!c) { c = { vis: false, x: NaN, y: NaN, r: -1, z: -1, op: '', tip: '' }; cacheRef.current.set(fr.id, c); }
+        if (!c) { c = { vis: false, x: NaN, y: NaN, r: -1, z: -1, op: '', tip: '', px: NaN, py: NaN }; cacheRef.current.set(fr.id, c); }
         if (!fr.visible) {
           if (c.vis || Number.isNaN(c.x)) { el.style.visibility = 'hidden'; c.vis = false; c.x = 0; }
           continue;
@@ -83,11 +95,17 @@ export function UniverseScene({ engineRef, calmMode, activeTrack, interactive, i
         const r = Math.round(clamp(fr.radius * 0.8, 26, 210) / 2) * 2;
         const x = Math.round((fr.x - r) * 2) / 2, y = Math.round((fr.y - r) * 2) / 2;
         const z = Math.max(1, 6000 - Math.round(fr.depth));
-        const op = clamp(1.4 - fr.depth / 3400, 0.55, 1).toFixed(2);
-        const tip = `${fr.y - r * 0.66 < 175 ? 'b' : 't'}${fr.x < 140 ? 'l' : fr.x > vw - 140 ? 'r' : 'c'}`;
+        const op = clamp(1.42 - fr.depth / 3600, 0.62, 1).toFixed(2);
+        const plateY = Math.round(r * (compactMob ? 0.56 : 0.66) + (compactMob ? 3 : 4));
+        // Nudge plate horizontally when near viewport edge so text never clips half off-screen
+        const plateX = fr.x < plateHalfGuard ? Math.round(plateHalfGuard - fr.x)
+          : fr.x > vw - plateHalfGuard ? Math.round(vw - plateHalfGuard - fr.x) : 0;
+        const tip = `${fr.y - plateY - 118 < topClear ? 'b' : 't'}${fr.x < 155 ? 'l' : fr.x > vw - 155 ? 'r' : 'c'}`;
 
         if (!c.vis) { el.style.visibility = 'visible'; c.vis = true; }
-        if (c.r !== r) { el.style.width = el.style.height = `${r * 2}px`; el.style.setProperty('--plate-y', `${Math.round(r * 0.66 + 4)}px`); c.r = r; }
+        if (c.r !== r) { el.style.width = el.style.height = `${r * 2}px`; c.r = r; }
+        if (c.py !== plateY) { el.style.setProperty('--plate-y', `${plateY}px`); c.py = plateY; }
+        if (c.px !== plateX) { el.style.setProperty('--plate-x', `${plateX}px`); c.px = plateX; }
         if (c.x !== x || c.y !== y) { el.style.transform = `translate3d(${x}px, ${y}px, 0)`; c.x = x; c.y = y; }
         if (c.z !== z) { el.style.zIndex = String(z); c.z = z; }
         if (c.op !== op) { el.style.opacity = op; c.op = op; }
@@ -95,7 +113,10 @@ export function UniverseScene({ engineRef, calmMode, activeTrack, interactive, i
       }
     };
 
-    const engine = new UniverseEngine({ canvas, initialFocusId, calm: calmRef.current, onFrame: applyFrames });
+    const engine = new UniverseEngine({
+      canvas, initialFocusId, calm: calmRef.current, onFrame: applyFrames,
+      onViewMovedChange: (moved) => viewMovedCbRef.current?.(moved),
+    });
     engineRef.current = engine;
     setEngineActive(true);
     return () => { engine.destroy(); if (engineRef.current === engine) engineRef.current = null; };
@@ -137,7 +158,11 @@ export function UniverseScene({ engineRef, calmMode, activeTrack, interactive, i
         ArrowUp: () => eng.nudge(0, 0.08), ArrowDown: () => eng.nudge(0, -0.08),
         '+': () => eng.zoomBy(0.86), '=': () => eng.zoomBy(0.86),
         '-': () => eng.zoomBy(1.16), _: () => eng.zoomBy(1.16),
-        '0': () => void eng.resetView(calmRef.current),
+        '0': () => {
+          void eng.resetView(calmRef.current);
+          trackUxEvent('view_reset', { source: 'hotkey' });
+          resetNoticeRef.current?.();
+        },
       };
       if (!fn[e.key]) return;
       fn[e.key]();
@@ -158,6 +183,20 @@ export function UniverseScene({ engineRef, calmMode, activeTrack, interactive, i
         suppressClickUntilRef.current = performance.now() + 260;
         sectionRef.current?.classList.remove('is-dragging');
         if (sectionRef.current?.hasPointerCapture(e.pointerId)) sectionRef.current.releasePointerCapture(e.pointerId);
+      } else if (e.pointerType !== 'mouse' && interactiveRef.current && !(e.target as HTMLElement).closest('button')) {
+        // Touch double-tap on empty starfield resets camera (touch-action:none suppresses native dblclick)
+        const now = performance.now();
+        const prev = lastTapRef.current;
+        if (prev && now - prev.time < 320 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 32) {
+          lastTapRef.current = null;
+          if (engineRef.current?.isViewMoved()) {
+            void engineRef.current.resetView(calmRef.current);
+            trackUxEvent('view_reset', { source: 'double-tap' });
+            resetNoticeRef.current?.();
+          }
+        } else {
+          lastTapRef.current = { time: now, x: e.clientX, y: e.clientY };
+        }
       }
       dragRef.current = null;
     }
@@ -213,12 +252,25 @@ export function UniverseScene({ engineRef, calmMode, activeTrack, interactive, i
       data-interactive={interactive ? 'true' : 'false'} className="universe-stage fixed inset-0 select-none overflow-hidden"
       onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={endPointer}
       onPointerCancel={endPointer} onLostPointerCapture={endPointer}
-      onDoubleClick={(e) => { if (interactiveRef.current && !(e.target as HTMLElement).closest('button')) void engineRef.current?.resetView(calmRef.current); }}
+      onDoubleClick={(e) => {
+        if (interactiveRef.current && !(e.target as HTMLElement).closest('button') && engineRef.current?.isViewMoved()) {
+          void engineRef.current.resetView(calmRef.current);
+          trackUxEvent('view_reset', { source: 'dblclick' });
+          resetNoticeRef.current?.();
+        }
+      }}
     >
       <canvas ref={canvasRef} aria-hidden="true" className="absolute inset-0 h-full w-full transition-opacity duration-300" />
       <div className="universe-labels absolute inset-0" data-hidden={interactive ? 'false' : 'true'} aria-hidden={interactive ? undefined : true}>
         {NEBULA_LABELS.map((label) => {
-          const textCls = ACCENT_UI[label.accent].text;
+          const acc = ACCENT_UI[label.accent];
+          const dimmed = dimmedSet.has(label.id);
+          const explored = Boolean(exploredIds?.has(label.id));
+          const tierRing = label.kind === 'core'
+            ? 'border-emerald-300/45 bg-[#051326]/78 shadow-[0_0_22px_-6px_rgba(46,230,166,0.45)]'
+            : label.kind === 'flagship'
+              ? `${HOVER_BORDER[label.accent]} bg-[#040c1f]/74`
+              : `${HOVER_BORDER[label.accent]} bg-[#040a1a]/58`;
           return (
             <button
               key={label.id} type="button" data-nebula-id={label.id} tabIndex={interactive ? 0 : -1}
@@ -233,22 +285,32 @@ export function UniverseScene({ engineRef, calmMode, activeTrack, interactive, i
               className="nebula-hit group/nebula absolute left-0 top-0 cursor-pointer rounded-full focus:outline-none"
             >
               <span aria-hidden="true" className="nebula-focus-ring" />
-              <span className={`nebula-plate flex flex-col items-center rounded-xl border bg-[#040a1a]/62 px-2.5 py-1 text-center backdrop-blur-md transition-opacity ${HOVER_BORDER[label.accent]} ${dimmedSet.has(label.id) ? 'opacity-40' : 'opacity-100'}`}>
-                <span className="flex items-center gap-1 font-mono text-[9.5px] leading-tight tracking-wider">
-                  <span className={textCls}>{label.code}</span>
+              <span className={`nebula-plate flex flex-col items-center rounded-xl border px-2 py-0.5 text-center backdrop-blur-md transition sm:px-2.5 sm:py-1 ${tierRing} ${dimmed ? 'scale-[0.94] opacity-30' : 'opacity-100'}`}>
+                <span className="hidden items-center gap-1 font-mono text-[9.5px] leading-tight tracking-wider sm:flex">
+                  <span className={acc.text}>{label.code}</span>
                   {label.kind === 'core' ? <Cpu className="h-2.5 w-2.5 text-emerald-300" aria-hidden="true" />
                     : label.isPublic ? <Sparkles className="h-2.5 w-2.5 text-emerald-300" aria-hidden="true" />
                       : <Lock className="h-2.5 w-2.5 text-violet-300/80" aria-hidden="true" />}
+                  {explored && <Check className="h-2.5 w-2.5 text-emerald-300" aria-hidden="true" />}
                 </span>
-                <span className="mt-0.5 max-w-[150px] truncate text-[11px] font-semibold leading-tight text-slate-50 sm:text-xs">{label.name}</span>
+                <span className="flex items-center gap-1 sm:mt-0.5">
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${acc.dot} sm:hidden`} aria-hidden="true" />
+                  <span className={`max-w-[104px] truncate text-[10.5px] leading-tight sm:max-w-[152px] sm:text-xs ${label.kind === 'spotlight' ? 'font-medium text-slate-100' : 'font-semibold text-white'}`}>{label.name}</span>
+                  {explored && <Check className="h-2.5 w-2.5 shrink-0 text-emerald-300 sm:hidden" aria-hidden="true" />}
+                </span>
               </span>
               <span role="tooltip" className="nebula-tooltip">
                 <span className="flex items-center justify-between gap-2">
-                  <span className={`font-mono text-[10px] ${textCls}`}>{KIND_LABEL[label.kind]}</span>
+                  <span className={`font-mono text-[10px] font-medium ${acc.text}`}>{KIND_LABEL[label.kind]}</span>
                   {label.metric && <span className="truncate font-mono text-[10px] text-slate-300">{label.metric}</span>}
                 </span>
                 <span className="mt-1 line-clamp-2 block text-[11px] leading-relaxed text-slate-200">{label.subtitle}</span>
-                <span className="mt-1 block font-mono text-[10px] text-emerald-300/90">点击 · 景深推进进入星云 →</span>
+                <span className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[10px]">
+                  <span className={dimmed ? 'text-amber-200/85' : 'text-emerald-300/95'}>
+                    {dimmed ? '当前筛选轨道外 · 仍可点击进入 →' : '点击 · 景深推进进入星云 →'}
+                  </span>
+                  {explored && <span className="shrink-0 text-emerald-300/85">已探索</span>}
+                </span>
               </span>
             </button>
           );

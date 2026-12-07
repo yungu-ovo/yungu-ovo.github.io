@@ -1,4 +1,8 @@
+import { useEffect, useId, useState } from 'react';
+import { Maximize2 } from 'lucide-react';
 import type { ArchitectureDiagramKey } from '../../types/portfolio';
+import { trackUxEvent } from '../../utils/uxTelemetry';
+import { ModalCloseBtn, ModalShell } from '../ui';
 
 type Accent = 'emerald' | 'cyan' | 'violet' | 'amber' | 'slate';
 type Zone = readonly [number, number, number, number, string, Accent?];
@@ -159,54 +163,171 @@ const DIAGRAMS: Record<ArchitectureDiagramKey, DiagramSpec> = {
 
 const ACCENT_KEYS: Accent[] = ['emerald', 'cyan', 'violet', 'amber', 'slate'];
 
+function estimateSvgTextWidth(text: string, fontSize: number): number {
+  let width = 0;
+  for (const ch of text) {
+    if (/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(ch)) width += fontSize;
+    else if (ch === ' ') width += fontSize * 0.32;
+    else width += fontSize * 0.58;
+  }
+  return width;
+}
+
+/** Wraps long node subtitle into at most 2 balanced lines on semantic separators (` · ` / ` / ` / space). */
+export function wrapSvgSubtitle(text: string, boxWidth: number, fontSize = 10.5): string[] {
+  const maxW = Math.max(40, boxWidth - 18);
+  if (estimateSvgTextWidth(text, fontSize) <= maxW) return [text];
+
+  const sep = text.includes(' · ') ? ' · ' : text.includes(' / ') ? ' / ' : ' ';
+  const parts = text.split(sep);
+  if (parts.length >= 2) {
+    let bestSplit = 1;
+    let bestScore = Infinity;
+    for (let i = 1; i < parts.length; i++) {
+      const left = parts.slice(0, i).join(sep);
+      const right = parts.slice(i).join(sep);
+      const lw = estimateSvgTextWidth(left, fontSize);
+      const rw = estimateSvgTextWidth(right, fontSize);
+      const overflow = Math.max(0, lw - maxW) + Math.max(0, rw - maxW);
+      const score = overflow * 10 + Math.abs(lw - rw);
+      if (score < bestScore) {
+        bestScore = score;
+        bestSplit = i;
+      }
+    }
+    return [parts.slice(0, bestSplit).join(sep), parts.slice(bestSplit).join(sep)];
+  }
+  const mid = Math.ceil(text.length / 2);
+  return [text.slice(0, mid), text.slice(mid)];
+}
+
+function DiagramSvg({ spec, idPrefix, className }: { spec: DiagramSpec; idPrefix: string; className: string }) {
+  const gridId = `${idPrefix}-grid`;
+  return (
+    <svg viewBox="0 0 880 340" className={className} role="img" aria-label={spec.title}>
+      <defs>
+        <pattern id={gridId} width="32" height="32" patternUnits="userSpaceOnUse">
+          <path d="M 32 0 L 0 0 0 32" fill="none" stroke="rgba(148, 197, 255, 0.055)" strokeWidth="0.7" />
+        </pattern>
+        {ACCENT_KEYS.map((key) => (
+          <marker key={key} id={`${idPrefix}-arrow-${key}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill={ACCENT_MAP[key].stroke} />
+          </marker>
+        ))}
+      </defs>
+      <rect width="880" height="340" fill={`url(#${gridId})`} />
+      <circle cx="64" cy="36" r="1.4" fill="#99f6e4" opacity="0.55" className="svg-star-pulse" />
+      <circle cx="826" cy="48" r="1.6" fill="#c4b5fd" opacity="0.5" className="svg-star-pulse" />
+      <circle cx="442" cy="24" r="1.2" fill="#fde68a" opacity="0.45" />
+      <circle cx="790" cy="316" r="1.3" fill="#7dd3fc" opacity="0.5" />
+      {spec.zones?.map(([x, y, w, h, label, acc = 'slate'], i) => (
+        <g key={`z${i}`}>
+          <rect x={x} y={y} width={w} height={h} rx={16} fill="rgba(7, 15, 32, 0.42)" stroke={ACCENT_MAP[acc].stroke} strokeOpacity={0.38} strokeWidth={1} strokeDasharray="5 5" />
+          <text x={x + 14} y={y + 19} fill={ACCENT_MAP[acc].text} fontSize={10.5} fontWeight={600} opacity={0.88}>{label}</text>
+        </g>
+      ))}
+      {spec.nodes.map(([x, y, w, h, title, sub, acc = 'slate'], i) => {
+        const c = ACCENT_MAP[acc], cx = x + w / 2;
+        const subLines = sub ? wrapSvgSubtitle(sub, w, 10.5) : [];
+        const titleY = subLines.length === 0 ? y + h / 2 + 4.5 : subLines.length === 1 ? y + h / 2 - 6 : y + h / 2 - 12;
+        return (
+          <g key={`n${i}`}>
+            <rect x={x} y={y} width={w} height={h} rx={12} fill={c.fill} stroke={c.stroke} strokeWidth={1.25} />
+            <circle cx={x + 12} cy={y + 12} r={2.5} fill={c.badge} opacity={0.85} />
+            <text x={cx} y={titleY} textAnchor="middle" fill="#f8fafc" fontSize={13} fontWeight={600}>{title}</text>
+            {subLines.length === 1 && (
+              <text x={cx} y={y + h / 2 + 12} textAnchor="middle" fill={c.text} fontSize={10.5} opacity={0.92}>{subLines[0]}</text>
+            )}
+            {subLines.length >= 2 && (
+              <text x={cx} y={y + h / 2 + 5} textAnchor="middle" fill={c.text} fontSize={10.2} opacity={0.92}>
+                <tspan x={cx} dy="0">{subLines[0]}</tspan>
+                <tspan x={cx} dy="14">{subLines[1]}</tspan>
+              </text>
+            )}
+          </g>
+        );
+      })}
+      {spec.flows.map(([x1, y1, x2, y2, acc = 'cyan', label], i) => (
+        <g key={`f${i}`}>
+          <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={ACCENT_MAP[acc].stroke} strokeWidth={1.5} strokeOpacity={0.75} markerEnd={`url(#${idPrefix}-arrow-${acc})`} className="svg-flow-line" />
+          {label && (
+            <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 7} textAnchor="middle" fill={ACCENT_MAP[acc].text} stroke="#040917" strokeWidth="3.5" strokeLinejoin="round" paintOrder="stroke" fontSize={10} opacity={0.95}>
+              {label}
+            </text>
+          )}
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 export function ArchitectureDiagram({ diagramKey }: { diagramKey: ArchitectureDiagramKey }) {
   const spec = DIAGRAMS[diagramKey];
+  const uid = useId().replace(/:/g, '');
+  const [zoomed, setZoomed] = useState(false);
+
+  // Capture-phase Escape closes diagram lightbox without closing ProjectModal underneath
+  useEffect(() => {
+    if (!zoomed) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setZoomed(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [zoomed]);
+
+  const openZoom = () => {
+    setZoomed(true);
+    trackUxEvent('diagram_zoom', { diagramKey });
+  };
+
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-sky-200/15 bg-[#040917]/90">
-      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-sky-200/10 bg-slate-950/60 px-4 py-2.5 text-xs">
-        <span className="font-mono text-slate-300">{spec.title}</span>
-        <span className="rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-300">{spec.badge}</span>
+    <>
+      <div className="relative overflow-hidden rounded-2xl border border-sky-200/15 bg-[#040917]/90">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-sky-200/10 bg-slate-950/60 px-4 py-2.5 text-xs">
+          <span className="font-mono text-slate-300">{spec.title}</span>
+          <div className="flex items-center gap-2">
+            <span className="rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-300">{spec.badge}</span>
+            <button
+              type="button"
+              onClick={openZoom}
+              aria-label={`放大查看架构图：${spec.title}`}
+              className="inline-flex min-h-[28px] cursor-pointer items-center gap-1 rounded-full border border-sky-200/18 bg-slate-900/85 px-2.5 py-0.5 text-[11px] font-medium text-slate-200 transition hover:border-cyan-300/45 hover:text-cyan-100"
+            >
+              <Maximize2 className="h-3 w-3" aria-hidden="true" />
+              <span>放大</span>
+            </button>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <DiagramSvg spec={spec} idPrefix={`inline-${uid}`} className="block h-auto min-w-[660px] w-full select-none sm:min-w-0" />
+        </div>
+        <div className="border-t border-sky-200/10 bg-slate-950/50 px-3 py-1.5 text-center font-mono text-[10px] text-slate-400 sm:hidden">
+          ← 左右滑动浏览完整架构，或点右上角放大检视 →
+        </div>
       </div>
-      <svg viewBox="0 0 880 340" className="block h-auto w-full select-none" role="img" aria-label={spec.title}>
-        <defs>
-          <pattern id="cosmic-grid" width="32" height="32" patternUnits="userSpaceOnUse">
-            <path d="M 32 0 L 0 0 0 32" fill="none" stroke="rgba(148, 197, 255, 0.055)" strokeWidth="0.7" />
-          </pattern>
-          {ACCENT_KEYS.map((key) => (
-            <marker key={key} id={`arrow-${key}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill={ACCENT_MAP[key].stroke} />
-            </marker>
-          ))}
-        </defs>
-        <rect width="880" height="340" fill="url(#cosmic-grid)" />
-        <circle cx="64" cy="36" r="1.4" fill="#99f6e4" opacity="0.55" className="svg-star-pulse" />
-        <circle cx="826" cy="48" r="1.6" fill="#c4b5fd" opacity="0.5" className="svg-star-pulse" />
-        <circle cx="442" cy="24" r="1.2" fill="#fde68a" opacity="0.45" />
-        <circle cx="790" cy="316" r="1.3" fill="#7dd3fc" opacity="0.5" />
-        {spec.zones?.map(([x, y, w, h, label, acc = 'slate'], i) => (
-          <g key={`z${i}`}>
-            <rect x={x} y={y} width={w} height={h} rx={16} fill="rgba(7, 15, 32, 0.42)" stroke={ACCENT_MAP[acc].stroke} strokeOpacity={0.38} strokeWidth={1} strokeDasharray="5 5" />
-            <text x={x + 14} y={y + 19} fill={ACCENT_MAP[acc].text} fontSize={10.5} fontWeight={600} opacity={0.88}>{label}</text>
-          </g>
-        ))}
-        {spec.nodes.map(([x, y, w, h, title, sub, acc = 'slate'], i) => {
-          const c = ACCENT_MAP[acc], cx = x + w / 2;
-          return (
-            <g key={`n${i}`}>
-              <rect x={x} y={y} width={w} height={h} rx={12} fill={c.fill} stroke={c.stroke} strokeWidth={1.25} />
-              <circle cx={x + 12} cy={y + 12} r={2.5} fill={c.badge} opacity={0.85} />
-              <text x={cx} y={sub ? y + h / 2 - 6 : y + h / 2 + 4} textAnchor="middle" fill="#f8fafc" fontSize={13} fontWeight={600}>{title}</text>
-              {sub && <text x={cx} y={y + h / 2 + 12} textAnchor="middle" fill={c.text} fontSize={10.5} opacity={0.9}>{sub}</text>}
-            </g>
-          );
-        })}
-        {spec.flows.map(([x1, y1, x2, y2, acc = 'cyan', label], i) => (
-          <g key={`f${i}`}>
-            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={ACCENT_MAP[acc].stroke} strokeWidth={1.5} strokeOpacity={0.75} markerEnd={`url(#arrow-${acc})`} className="svg-flow-line" />
-            {label && <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 7} textAnchor="middle" fill={ACCENT_MAP[acc].text} fontSize={10} opacity={0.9}>{label}</text>}
-          </g>
-        ))}
-      </svg>
-    </div>
+
+      {zoomed && (
+        <ModalShell
+          open={true} onClose={() => setZoomed(false)} ariaLabel={`全屏架构图：${spec.title}`} animated={true}
+          backdropClass="fixed inset-0 z-[70] flex items-center justify-center bg-[#020612]/88 p-3 backdrop-blur-md sm:p-6"
+          panelClass="relative flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-sky-200/22 bg-[#040917]/98 shadow-2xl"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-sky-200/12 bg-slate-950/80 px-4 py-3 sm:px-6">
+            <div className="min-w-0">
+              <div className="truncate font-mono text-xs text-slate-200">{spec.title}</div>
+              <div className="mt-0.5 font-mono text-[10.5px] text-emerald-300">{spec.badge}</div>
+            </div>
+            <ModalCloseBtn onClick={() => setZoomed(false)} label="关闭架构图全屏预览" />
+          </div>
+          <div className="flex-1 overflow-auto p-3 sm:p-5">
+            <DiagramSvg spec={spec} idPrefix={`zoom-${uid}`} className="mx-auto block h-auto min-w-[780px] w-full select-none lg:min-w-0" />
+          </div>
+        </ModalShell>
+      )}
+    </>
   );
 }

@@ -13,6 +13,17 @@
   ::-webkit-scrollbar-track { background: #030712; }
   ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.24); border-radius: 9999px; }
   ::-webkit-scrollbar-thumb:hover { background: rgba(46, 230, 166, 0.42); }
+  button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid rgba(46, 230, 166, 0.78);
+    outline-offset: 2px;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+.scroll-fade-x {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
 }
 
 .tabular-nums { font-variant-numeric: tabular-nums; }
@@ -46,60 +57,81 @@
 
 .universe-stage[data-interactive="true"] { cursor: grab; touch-action: none; }
 .universe-stage.is-dragging { cursor: grabbing; }
-.universe-labels { pointer-events: none; transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1); }
+.universe-labels { pointer-events: none; transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1); }
 .universe-labels[data-hidden="true"] { opacity: 0; }
 .universe-labels[data-hidden="true"] .nebula-hit { pointer-events: none; }
 .nebula-hit { pointer-events: auto; will-change: transform; contain: layout style; }
+.nebula-hit:hover, .nebula-hit:focus-visible { z-index: 9000 !important; outline: none; }
 
 .nebula-focus-ring {
   position: absolute; inset: 0; border-radius: 9999px; border: 1.5px solid transparent;
-  transition: border-color 220ms ease, box-shadow 220ms ease; pointer-events: none;
+  transition: border-color 200ms ease, box-shadow 200ms ease; pointer-events: none;
 }
-.nebula-hit:focus-visible .nebula-focus-ring { border-color: rgba(46, 230, 166, 0.85); box-shadow: 0 0 26px rgba(46, 230, 166, 0.38); }
+.nebula-hit:focus-visible .nebula-focus-ring { border-color: rgba(46, 230, 166, 0.88); box-shadow: 0 0 28px rgba(46, 230, 166, 0.42); }
 
 .nebula-plate {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, var(--plate-y, 26px));
+  position: absolute; left: 50%; top: 50%; transform: translate(calc(-50% + var(--plate-x, 0px)), var(--plate-y, 26px));
   white-space: nowrap; pointer-events: none; box-shadow: 0 10px 26px -12px rgba(0, 0, 0, 0.92);
-  transition: background-color 200ms ease, border-color 200ms ease, opacity 240ms ease;
+  transition: background-color 180ms ease, border-color 180ms ease, opacity 220ms ease, transform 180ms ease, box-shadow 180ms ease;
 }
-.nebula-hit:hover .nebula-plate, .nebula-hit:focus-visible .nebula-plate { background-color: rgba(8, 18, 42, 0.88); }
+.nebula-hit:hover .nebula-plate, .nebula-hit:focus-visible .nebula-plate {
+  background-color: rgba(8, 18, 42, 0.92);
+  box-shadow: 0 14px 32px -10px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(186, 230, 253, 0.16);
+}
 
 .nebula-tooltip {
   --tip-x: -50%; --tip-y: calc(-1 * var(--plate-y, 26px) - 100% - 10px);
   position: absolute; left: 50%; top: 50%; transform: translate(var(--tip-x), var(--tip-y));
-  width: 236px; border-radius: 0.75rem; border: 1px solid rgba(186, 230, 253, 0.22);
-  background: rgba(4, 10, 26, 0.94); padding: 0.5rem 0.75rem; text-align: left;
-  box-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.96); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-  pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 200ms ease, visibility 200ms ease;
+  width: 248px; border-radius: 0.85rem; border: 1px solid rgba(186, 230, 253, 0.24);
+  background: rgba(4, 10, 26, 0.95); padding: 0.6rem 0.8rem; text-align: left;
+  box-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.96); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 180ms ease, visibility 180ms ease;
 }
-.nebula-hit[data-tip^="b"] .nebula-tooltip { --tip-y: calc(var(--plate-y, 26px) + 52px); }
-.nebula-hit[data-tip$="l"] .nebula-tooltip { --tip-x: -16%; }
-.nebula-hit[data-tip$="r"] .nebula-tooltip { --tip-x: -84%; }
-.nebula-hit:hover .nebula-tooltip, .nebula-hit:focus-visible .nebula-tooltip { opacity: 1; visibility: visible; }
+.nebula-hit[data-tip^="b"] .nebula-tooltip { --tip-y: calc(var(--plate-y, 26px) + 50px); }
+.nebula-hit[data-tip$="l"] .nebula-tooltip { --tip-x: -14%; }
+.nebula-hit[data-tip$="r"] .nebula-tooltip { --tip-x: -86%; }
+@media (hover: hover) {
+  .nebula-hit:hover .nebula-tooltip { opacity: 1; visibility: visible; }
+}
+.nebula-hit:focus-visible .nebula-tooltip { opacity: 1; visibility: visible; }
 .universe-stage.is-dragging .nebula-tooltip { opacity: 0 !important; visibility: hidden !important; }
 
 @keyframes depthBackdropIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes depthBackdropOut { from { opacity: 1; } to { opacity: 0; } }
 @keyframes depthPanelReveal {
-  from { opacity: 0; transform: scale(0.92) translateY(14px); filter: blur(12px); }
-  to { opacity: 1; transform: scale(1) translateY(0); filter: blur(0); }
+  from { opacity: 0; transform: scale(0.955) translateY(14px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
 }
 @keyframes depthPanelConceal {
-  from { opacity: 1; transform: scale(1) translateY(0); filter: blur(0); }
-  to { opacity: 0; transform: scale(0.94) translateY(8px); filter: blur(10px); }
+  from { opacity: 1; transform: scale(1) translateY(0); }
+  to { opacity: 0; transform: scale(0.965) translateY(8px); }
+}
+@keyframes modalFadeIn {
+  from { opacity: 0; transform: scale(0.96) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes toastIn {
+  from { opacity: 0; transform: translate(-50%, 10px) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
 @keyframes flowDash { to { stroke-dashoffset: -28; } }
 @keyframes softPulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
 
-.depth-stage.is-revealing .depth-backdrop { animation: depthBackdropIn 480ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.depth-stage.is-revealing .depth-panel { animation: depthPanelReveal 560ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.depth-stage.is-concealing .depth-backdrop { animation: depthBackdropOut 400ms cubic-bezier(0.4, 0, 0.2, 1) both; pointer-events: none; }
-.depth-stage.is-concealing .depth-panel { animation: depthPanelConceal 400ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+.depth-stage.is-revealing .depth-backdrop { animation: depthBackdropIn 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.depth-stage.is-revealing .depth-panel { animation: depthPanelReveal 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.depth-stage.is-concealing .depth-backdrop { animation: depthBackdropOut 240ms cubic-bezier(0.4, 0, 0.2, 1) both; pointer-events: none; }
+.depth-stage.is-concealing .depth-panel { animation: depthPanelConceal 240ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+.cosmic-modal-backdrop { animation: depthBackdropIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.cosmic-modal-panel { animation: modalFadeIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.cosmic-toast { animation: toastIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 .svg-flow-line { stroke-dasharray: 6 8; animation: flowDash 2.6s linear infinite; }
 .svg-star-pulse { animation: softPulse 3.4s ease-in-out infinite; }
 
 [data-calm="true"] .svg-flow-line, [data-calm="true"] .svg-star-pulse,
-[data-calm="true"] .depth-stage .depth-backdrop, [data-calm="true"] .depth-stage .depth-panel { animation: none !important; }
+[data-calm="true"] .depth-stage .depth-backdrop, [data-calm="true"] .depth-stage .depth-panel,
+[data-calm="true"] .cosmic-modal-backdrop, [data-calm="true"] .cosmic-modal-panel,
+[data-calm="true"] .cosmic-toast { animation: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  .svg-flow-line, .svg-star-pulse, .depth-stage .depth-backdrop, .depth-stage .depth-panel { animation: none !important; }
+  .svg-flow-line, .svg-star-pulse, .depth-stage .depth-backdrop, .depth-stage .depth-panel,
+  .cosmic-modal-backdrop, .cosmic-modal-panel, .cosmic-toast { animation: none !important; }
 }
