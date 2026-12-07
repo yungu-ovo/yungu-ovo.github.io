@@ -73,12 +73,21 @@ describe('privacy redline guard', () => {
     const findings = checkProjectsStructure(badProjectsTs);
     expect(findings).toHaveLength(1);
     expect(findings[0].ruleId).toBe('private-project-repo-url');
+
+    const badTemplateLiteral = `
+      {
+        slug: 'bad-private-tpl',
+        visibility: \`private-desensitized\`,
+        repoUrl: \`https://github.com/org/private-repo\`,
+      }
+    `;
+    expect(checkProjectsStructure(badTemplateLiteral)).toHaveLength(1);
   });
 
-  it('allows whitelisted public URLs and public contact email', () => {
+  it('allows whitelisted public URLs (case-insensitive & trailing prose punctuation) and public contact email', () => {
     const clean = `
-      https://github.com/yungu-ovo
-      https://github.com/yungu-ovo/Token-usage-mertering
+      https://github.com/yungu-ovo.
+      HTTPS://GITHUB.COM/yungu-ovo/Token-usage-mertering/
       https://github.com/yungu-ovo/Campus-Credit-OS
       2810193018@qq.com
     `;

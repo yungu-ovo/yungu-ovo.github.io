@@ -12,6 +12,7 @@ export const ALLOWED_PUBLIC_REPO_URLS = new Set([
   'https://github.com/yungu-ovo/Token-usage-mertering',
   'https://github.com/yungu-ovo/Campus-Credit-OS',
 ]);
+const ALLOWED_REPO_URLS_LOWER = new Set([...ALLOWED_PUBLIC_REPO_URLS].map((u) => u.toLowerCase()));
 
 /** 允许出现在公开作品集中的公开邮箱白名单 */
 export const ALLOWED_PUBLIC_EMAILS = new Set(['2810193018@qq.com']);
@@ -82,8 +83,8 @@ export function scanContentForPrivacy(content, { filePath, localDenylist = [] })
   GITHUB_URL_REGEX.lastIndex = 0;
   let ghMatch;
   while ((ghMatch = GITHUB_URL_REGEX.exec(content)) !== null) {
-    const normalized = ghMatch[0].replace(/\/+$/, '');
-    if (!ALLOWED_PUBLIC_REPO_URLS.has(normalized)) {
+    const normalized = ghMatch[0].replace(/[./]+$/, '');
+    if (!ALLOWED_REPO_URLS_LOWER.has(normalized.toLowerCase())) {
       findings.push({
         filePath,
         ruleId: 'unauthorized-github-url',
@@ -134,8 +135,8 @@ export function checkProjectsStructure(projectsSource) {
 
   for (const block of blocks) {
     const slug = block.split(/['"]/)[0] || 'unknown';
-    const isPrivate = /visibility:\s*['"]private-desensitized['"]/.test(block);
-    const hasRepoUrl = /repoUrl:\s*['"][^'"]+['"]/.test(block);
+    const isPrivate = /visibility:\s*['"`]private-desensitized['"`]/.test(block);
+    const hasRepoUrl = /repoUrl:\s*['"`][^'"`]+['"`]/.test(block);
     if (isPrivate && hasRepoUrl) {
       findings.push({
         filePath: 'src/data/projects.ts',
@@ -220,7 +221,13 @@ export function runPrivacyAudit({ rootDir = ROOT_DIR, includeDist = false } = {}
   };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+const isCliEntry =
+  Boolean(process.argv[1]) &&
+  (process.platform === 'win32'
+    ? path.resolve(process.argv[1]).toLowerCase() === __filename.toLowerCase()
+    : path.resolve(process.argv[1]) === __filename);
+
+if (isCliEntry) {
   const includeDist = process.argv.includes('--include-dist');
   const result = runPrivacyAudit({ includeDist });
 

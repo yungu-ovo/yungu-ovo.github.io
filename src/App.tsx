@@ -1,276 +1,182 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CapabilitiesOverlay } from './components/capabilities/CapabilitiesOverlay';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SpatialHud } from './components/hud/SpatialHud';
-import { ProjectModal } from './components/project/ProjectModal';
-import { SiteEngineeringModal } from './components/project/SiteEngineeringModal';
 import { CosmicBackground } from './components/sky/CosmicBackground';
-import { DEFAULT_SKY_CAMERA_STATE, type SkyCameraState } from './components/sky/types';
 import type { UniverseEngine } from './components/universe/engine';
 import { UniverseScene } from './components/universe/UniverseScene';
 import { CAPABILITIES_NEBULA } from './data/profile';
 import { getProjectBySlug, PROJECTS } from './data/projects';
 import type { ProjectTrack } from './types/portfolio';
 
-type ActiveView =
+const loadCapabilities = () => import('./components/capabilities/CapabilitiesOverlay').then((m) => ({ default: m.CapabilitiesOverlay }));
+const loadProjectModal = () => import('./components/project/ProjectModal').then((m) => ({ default: m.ProjectModal }));
+const loadSiteEngModal = () => import('./components/project/SiteEngineeringModal').then((m) => ({ default: m.SiteEngineeringModal }));
+const CapabilitiesOverlay = lazy(loadCapabilities);
+const ProjectModal = lazy(loadProjectModal);
+const SiteEngineeringModal = lazy(loadSiteEngModal);
+
+export type ActiveView =
   | { kind: 'starfield' }
   | { kind: 'capabilities'; focusCapabilityId?: string | null }
   | { kind: 'project'; slug: string };
 
-/** Duration of the depth-of-field conceal animation of an open nebula panel */
 const CONCEAL_MS = 420;
 
-function resolveInitialView(hash: string): ActiveView {
-  const projectMatch = hash.match(/^#project\/([a-z0-9-]+)$/i);
-  if (projectMatch) {
-    const slug = projectMatch[1];
-    if (getProjectBySlug(slug)) {
-      return { kind: 'project', slug };
-    }
+export function resolveHashView(hash: string): ActiveView {
+  const m = hash.match(/^#project\/([a-z0-9-]+)$/i);
+  if (m) {
+    const slug = m[1].toLowerCase();
+    if (getProjectBySlug(slug)) return { kind: 'project', slug };
   }
-  if (hash === '#capabilities') {
-    return { kind: 'capabilities', focusCapabilityId: null };
-  }
-  return { kind: 'starfield' };
+  return hash.toLowerCase() === '#capabilities' ? { kind: 'capabilities', focusCapabilityId: null } : { kind: 'starfield' };
 }
 
-function detectMaintainerMode(): boolean {
-  if (import.meta.env.DEV) return true;
-  if (typeof window === 'undefined') return false;
-  return new URLSearchParams(window.location.search).get('slots') === '1';
-}
-
-function getTargetHash(view: ActiveView): string {
-  if (view.kind === 'capabilities') return '#capabilities';
-  if (view.kind === 'project') return `#project/${view.slug}`;
-  return '';
-}
-
-function nebulaIdOf(view: ActiveView): string | null {
-  if (view.kind === 'capabilities') return CAPABILITIES_NEBULA.id;
-  if (view.kind === 'project') return view.slug;
-  return null;
-}
-
-function sameView(a: ActiveView, b: ActiveView): boolean {
-  if (a.kind !== b.kind) return false;
-  if (a.kind === 'project' && b.kind === 'project') return a.slug === b.slug;
-  if (a.kind === 'capabilities' && b.kind === 'capabilities') {
-    return (a.focusCapabilityId ?? null) === (b.focusCapabilityId ?? null);
-  }
-  return true;
-}
-
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
+const nebulaIdOf = (v: ActiveView) => (v.kind === 'capabilities' ? CAPABILITIES_NEBULA.id : v.kind === 'project' ? v.slug : null);
+const sameView = (a: ActiveView, b: ActiveView) =>
+  a.kind === b.kind &&
+  (a.kind !== 'project' || (b.kind === 'project' && a.slug === b.slug)) &&
+  (a.kind !== 'capabilities' || (b.kind === 'capabilities' && (a.focusCapabilityId ?? null) === (b.focusCapabilityId ?? null)));
 
 export function App() {
-  const [initialView] = useState<ActiveView>(() =>
-    typeof window !== 'undefined' ? resolveInitialView(window.location.hash) : { kind: 'starfield' },
-  );
-
-  /** Logical destination (drives URL hash) */
+  const [initialView] = useState<ActiveView>(() => (typeof window !== 'undefined' ? resolveHashView(window.location.hash) : { kind: 'starfield' }));
   const [activeView, setActiveView] = useState<ActiveView>(initialView);
-  /** Nebula panel currently mounted on screen (lags behind during camera flights) */
-  const [presentedView, setPresentedViewState] = useState<ActiveView>(initialView);
+  const [presentedView, setPresentedState] = useState<ActiveView>(initialView);
   const [overlayPhase, setOverlayPhase] = useState<'reveal' | 'conceal'>('reveal');
   const [transitioning, setTransitioning] = useState(false);
   const [activeTrack, setActiveTrack] = useState<'all' | ProjectTrack>('all');
-  const [calmMode, setCalmMode] = useState<boolean>(() =>
-    typeof window !== 'undefined'
-      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      : false,
-  );
+  const [calmMode, setCalmMode] = useState(() => (typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)').matches : false));
   const [siteEngOpen, setSiteEngOpen] = useState(false);
 
-  const maintainerMode = useMemo(() => detectMaintainerMode(), []);
-
+  const maintainerMode = useMemo(
+    () => import.meta.env.DEV || (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('slots') === '1'),
+    [],
+  );
   const engineRef = useRef<UniverseEngine | null>(null);
-  const cameraRef = useRef<SkyCameraState>({ ...DEFAULT_SKY_CAMERA_STATE });
-  const activeRef = useRef<ActiveView>(initialView);
-  const presentedRef = useRef<ActiveView>(initialView);
+  const activeRef = useRef(initialView);
+  const presentedRef = useRef(initialView);
   const navTokenRef = useRef(0);
+  const concealTimerRef = useRef(0);
   const transitioningRef = useRef(false);
   const calmRef = useRef(calmMode);
   calmRef.current = calmMode;
 
+  useEffect(() => () => window.clearTimeout(concealTimerRef.current), []);
+
   const setPresented = useCallback((view: ActiveView) => {
     presentedRef.current = view;
-    setPresentedViewState(view);
+    setPresentedState(view);
   }, []);
 
-  const syncHash = useCallback((view: ActiveView) => {
-    const targetHash = getTargetHash(view);
-    if (targetHash) {
-      if (window.location.hash !== targetHash) window.history.pushState(null, '', targetHash);
-    } else if (window.location.hash) {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+  const navigate = useCallback(async (target: ActiveView, fromHistory = false) => {
+    if (sameView(target, activeRef.current) && sameView(target, presentedRef.current)) return;
+
+    if (target.kind === 'capabilities' && activeRef.current.kind === 'capabilities' && presentedRef.current.kind === 'capabilities' && !transitioningRef.current) {
+      activeRef.current = target; setActiveView(target); setPresented(target);
+      return;
     }
-  }, []);
 
-  /**
-   * Unified nebula navigation:
-   * 1. the open panel (if any) conceals with a depth blur,
-   * 2. the camera slowly dollies between galaxies while depth-of-field
-   *    re-focuses on the destination,
-   * 3. the destination panel reveals out of the focused nebula.
-   */
-  const navigate = useCallback(
-    async (target: ActiveView, opts: { fromHash?: boolean } = {}) => {
-      if (sameView(target, activeRef.current) && sameView(target, presentedRef.current)) return;
+    if (target.kind === 'capabilities') void loadCapabilities();
+    else if (target.kind === 'project') void loadProjectModal();
 
-      const token = ++navTokenRef.current;
-      activeRef.current = target;
-      setActiveView(target);
-      if (!opts.fromHash) syncHash(target);
+    const token = ++navTokenRef.current;
+    window.clearTimeout(concealTimerRef.current);
+    activeRef.current = target;
+    setActiveView(target);
+    if (!fromHistory) {
+      const targetHash = target.kind === 'capabilities' ? '#capabilities' : target.kind === 'project' ? `#project/${target.slug}` : '';
+      if (targetHash !== window.location.hash) {
+        window.history.pushState(null, '', targetHash || `${window.location.pathname}${window.location.search}`);
+      }
+    }
 
-      transitioningRef.current = true;
-      setTransitioning(true);
+    transitioningRef.current = true;
+    setTransitioning(true);
+    const calm = calmRef.current;
+    const hadOverlay = presentedRef.current.kind !== 'starfield';
+    if (hadOverlay) setOverlayPhase('conceal');
 
-      const calm = calmRef.current;
-      const hadOverlay = presentedRef.current.kind !== 'starfield';
-      if (hadOverlay) setOverlayPhase('conceal');
+    const engine = engineRef.current;
+    const id = nebulaIdOf(target);
+    const flight = engine ? (id ? engine.flyTo(id, calm) : engine.flyHome(calm)) : Promise.resolve(true);
 
-      const engine = engineRef.current;
-      const nebulaId = nebulaIdOf(target);
-      const flight: Promise<boolean> = engine
-        ? nebulaId
-          ? engine.flyTo(nebulaId, calm)
-          : engine.flyHome(calm)
-        : Promise.resolve(true);
-
-      if (hadOverlay) {
-        await wait(calm ? 0 : CONCEAL_MS);
+    if (hadOverlay) {
+      if (!calm) {
+        await new Promise<void>((r) => { concealTimerRef.current = window.setTimeout(r, CONCEAL_MS); });
         if (token !== navTokenRef.current) return;
-        setPresented({ kind: 'starfield' });
       }
+      setPresented({ kind: 'starfield' });
+    }
 
-      await flight;
-      if (token !== navTokenRef.current) return;
+    await flight;
+    if (token !== navTokenRef.current) return;
+    setOverlayPhase('reveal');
+    setPresented(target);
+    transitioningRef.current = false;
+    setTransitioning(false);
+  }, [setPresented]);
 
-      setOverlayPhase('reveal');
-      setPresented(target);
-      transitioningRef.current = false;
-      setTransitioning(false);
-    },
-    [setPresented, syncHash],
-  );
-
-  const openNebula = useCallback(
-    (id: string) => {
-      if (id === CAPABILITIES_NEBULA.id) {
-        void navigate({ kind: 'capabilities', focusCapabilityId: null });
-      } else if (getProjectBySlug(id)) {
-        void navigate({ kind: 'project', slug: id });
-      }
-    },
-    [navigate],
-  );
-
-  const returnToStarfield = useCallback(() => {
-    void navigate({ kind: 'starfield' });
+  const openNebula = useCallback((id: string) => {
+    if (id === CAPABILITIES_NEBULA.id) void navigate({ kind: 'capabilities', focusCapabilityId: null });
+    else if (getProjectBySlug(id)) void navigate({ kind: 'project', slug: id });
   }, [navigate]);
 
-  // Browser back/forward & manual hash edits (#project/<slug>, #capabilities)
+  const returnHome = useCallback(() => void navigate({ kind: 'starfield' }), [navigate]);
+
   useEffect(() => {
-    const onHashChange = () => {
-      void navigate(resolveInitialView(window.location.hash), { fromHash: true });
-    };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    const onUrl = () => void navigate(resolveHashView(window.location.hash), true);
+    window.addEventListener('popstate', onUrl);
+    window.addEventListener('hashchange', onUrl);
+    return () => { window.removeEventListener('popstate', onUrl); window.removeEventListener('hashchange', onUrl); };
   }, [navigate]);
 
-  // Centralized Escape precedence: SiteEngineeringModal -> (ignore mid-flight) -> nebula panel
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (siteEngOpen) {
-        setSiteEngOpen(false);
-        return;
-      }
-      if (transitioningRef.current) return;
-      if (activeRef.current.kind !== 'starfield') {
-        returnToStarfield();
-      }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (siteEngOpen) { setSiteEngOpen(false); return; }
+      if (!transitioningRef.current && activeRef.current.kind !== 'starfield') returnHome();
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [siteEngOpen, returnToStarfield]);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [siteEngOpen, returnHome]);
 
-  const presentedProject = useMemo(
-    () => (presentedView.kind === 'project' ? getProjectBySlug(presentedView.slug) ?? null : null),
-    [presentedView],
-  );
-
+  const presentedProject = useMemo(() => (presentedView.kind === 'project' ? getProjectBySlug(presentedView.slug) ?? null : null), [presentedView]);
   const slotStats = useMemo(() => {
-    const allSlots = PROJECTS.flatMap((p) => p.screenshots);
-    const ready = allSlots.filter((s) => Boolean(s.src)).length;
-    return { ready, total: allSlots.length };
+    const all = PROJECTS.flatMap((p) => p.screenshots);
+    return { ready: all.filter((s) => Boolean(s.src)).length, total: all.length };
   }, []);
-
-  const sceneInteractive =
-    presentedView.kind === 'starfield' && activeView.kind === 'starfield' && !transitioning && !siteEngOpen;
+  const sceneInteractive = presentedView.kind === 'starfield' && activeView.kind === 'starfield' && !transitioning && !siteEngOpen;
 
   return (
     <div data-calm={calmMode ? 'true' : 'false'} className="relative min-h-dvh text-slate-100">
-      {/* Distant orbit-aware WebGL sky dome (Milky Way band & colorful nebula clouds) */}
-      <CosmicBackground calmMode={calmMode} cameraRef={cameraRef} />
-
-      {/* Lightweight Spatial HUD */}
+      <CosmicBackground />
       <SpatialHud
-        activeTrack={activeTrack}
-        onTrackChange={setActiveTrack}
-        calmMode={calmMode}
-        onToggleCalmMode={() => setCalmMode((v) => !v)}
-        maintainerMode={maintainerMode}
-        slotStats={slotStats}
-        canResetView={sceneInteractive}
-        onResetView={() => {
-          void engineRef.current?.resetView(calmRef.current);
-        }}
+        activeTrack={activeTrack} onTrackChange={setActiveTrack} calmMode={calmMode} onToggleCalmMode={() => setCalmMode((v) => !v)}
+        maintainerMode={maintainerMode} slotStats={slotStats} canResetView={sceneInteractive}
+        onResetView={() => void engineRef.current?.resetView(calmRef.current)}
         onOpenCapabilities={() => void navigate({ kind: 'capabilities', focusCapabilityId: null })}
-        onOpenSiteEngineering={() => setSiteEngOpen(true)}
+        onOpenSiteEngineering={() => { void loadSiteEngModal(); setSiteEngOpen(true); }}
       />
-
-      {/* Explorable 3D universe: drag to orbit, wheel / pinch to zoom, click a nebula to dive in */}
       <main className="relative z-10">
-        <UniverseScene
-          engineRef={engineRef}
-          cameraRef={cameraRef}
-          calmMode={calmMode}
-          activeTrack={activeTrack}
-          interactive={sceneInteractive}
-          initialFocusId={nebulaIdOf(initialView)}
-          onSelectNebula={openNebula}
-        />
+        <UniverseScene engineRef={engineRef} calmMode={calmMode} activeTrack={activeTrack} interactive={sceneInteractive} initialFocusId={nebulaIdOf(initialView)} onSelectNebula={openNebula} />
       </main>
-
-      {/* Nebula panels reveal out of / conceal into the focused galaxy (depth-of-field) */}
       <div className={`depth-stage ${overlayPhase === 'conceal' ? 'is-concealing' : 'is-revealing'}`}>
-        <CapabilitiesOverlay
-          open={presentedView.kind === 'capabilities'}
-          focusCapabilityId={
-            presentedView.kind === 'capabilities' ? presentedView.focusCapabilityId : null
-          }
-          calmMode={calmMode}
-          onClose={returnToStarfield}
-          onOpenProject={(slug) => void navigate({ kind: 'project', slug })}
-          onOpenSiteEngineering={() => setSiteEngOpen(true)}
-        />
-
-        <ProjectModal
-          project={presentedProject}
-          maintainerMode={maintainerMode}
-          onClose={returnToStarfield}
-          onSelectProject={(slug) => void navigate({ kind: 'project', slug })}
-          onOpenCapabilities={(capabilityId) =>
-            void navigate({ kind: 'capabilities', focusCapabilityId: capabilityId ?? null })
-          }
-        />
+        <Suspense fallback={null}>
+          {presentedView.kind === 'capabilities' && (
+            <CapabilitiesOverlay
+              open={true} focusCapabilityId={presentedView.focusCapabilityId} calmMode={calmMode}
+              onClose={returnHome} onOpenProject={(slug) => void navigate({ kind: 'project', slug })}
+              onOpenSiteEngineering={() => { void loadSiteEngModal(); setSiteEngOpen(true); }}
+            />
+          )}
+          {presentedProject && (
+            <ProjectModal
+              project={presentedProject} maintainerMode={maintainerMode} onClose={returnHome}
+              onSelectProject={(slug) => void navigate({ kind: 'project', slug })}
+              onOpenCapabilities={(capabilityId) => void navigate({ kind: 'capabilities', focusCapabilityId: capabilityId ?? null })}
+            />
+          )}
+        </Suspense>
       </div>
-
-      {/* Meta-Engineering Modal (z-[60]) */}
-      <SiteEngineeringModal open={siteEngOpen} onClose={() => setSiteEngOpen(false)} />
+      <Suspense fallback={null}>{siteEngOpen && <SiteEngineeringModal open={true} onClose={() => setSiteEngOpen(false)} />}</Suspense>
     </div>
   );
 }

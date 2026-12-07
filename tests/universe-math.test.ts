@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { resolveHashView } from '../src/App';
 import {
   computeBasis,
   getDefaultPose,
   getFocalLength,
   interpolatePose,
   projectPoint,
+  wrapAngle,
   type ScreenPoint,
 } from '../src/components/universe/math';
 import { buildGalaxyDefs, getFocusPose } from '../src/components/universe/world';
@@ -68,5 +70,37 @@ describe('3D universe camera & galaxy world layout', () => {
     expect(mid.distance).toBeGreaterThan(Math.max(from.distance, to.distance));
     expect(mid.tx).toBeCloseTo((from.tx + to.tx) / 2, 4);
     expect(mid.tz).toBeCloseTo((from.tz + to.tz) / 2, 4);
+  });
+
+  it('remains orthonormal and gimbal-lock free at polar pitch ±PI/2 and guards non-positive distance', () => {
+    for (const pitch of [Math.PI / 2, -Math.PI / 2]) {
+      const b = computeBasis({ tx: 0, ty: 0, tz: 0, yaw: 0.7, pitch, distance: 1200 });
+      const lenR = Math.hypot(b.rx, b.ry, b.rz);
+      const lenU = Math.hypot(b.ux, b.uy, b.uz);
+      const lenF = Math.hypot(b.fx, b.fy, b.fz);
+      expect(lenR).toBeCloseTo(1, 5);
+      expect(lenU).toBeCloseTo(1, 5);
+      expect(lenF).toBeCloseTo(1, 5);
+      expect(Math.abs(b.rx * b.fx + b.ry * b.fy + b.rz * b.fz)).toBeLessThan(1e-6);
+      expect(Math.abs(b.ux * b.fx + b.uy * b.fy + b.uz * b.fz)).toBeLessThan(1e-6);
+      expect(Math.abs(b.rx * b.ux + b.ry * b.uy + b.rz * b.uz)).toBeLessThan(1e-6);
+    }
+
+    const safe = interpolatePose(
+      { tx: 0, ty: 0, tz: 0, yaw: Math.PI - 0.1, pitch: 0.8, distance: 0 },
+      { tx: 10, ty: 0, tz: 0, yaw: -Math.PI + 0.1, pitch: 0.8, distance: -50 },
+      0.5,
+    );
+    expect(Number.isFinite(safe.distance)).toBe(true);
+    expect(safe.distance).toBeGreaterThanOrEqual(1);
+    expect(Math.abs(wrapAngle(3 * Math.PI) - Math.PI)).toBeLessThan(1e-6);
+    expect(Math.abs(wrapAngle(-5 * Math.PI) - Math.PI)).toBeLessThan(1e-6);
+  });
+
+  it('resolves URL hash routes case-insensitively and falls back safely on unknown slugs', () => {
+    expect(resolveHashView('#project/GlobalCare')).toEqual({ kind: 'project', slug: 'globalcare' });
+    expect(resolveHashView('#CAPABILITIES')).toEqual({ kind: 'capabilities', focusCapabilityId: null });
+    expect(resolveHashView('#project/non-existent')).toEqual({ kind: 'starfield' });
+    expect(resolveHashView('')).toEqual({ kind: 'starfield' });
   });
 });
