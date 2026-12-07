@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { Maximize2 } from 'lucide-react';
 import type { ArchitectureDiagramKey } from '../../types/portfolio';
 import { trackUxEvent } from '../../utils/uxTelemetry';
-import { ModalCloseBtn, ModalShell } from '../ui';
+import { Button, DialogHeader, ModalShell, usePresence } from '../ui';
 
 type Accent = 'emerald' | 'cyan' | 'violet' | 'amber' | 'slate';
 type Zone = readonly [number, number, number, number, string, Accent?];
@@ -261,10 +261,11 @@ function DiagramSvg({ spec, idPrefix, className }: { spec: DiagramSpec; idPrefix
   );
 }
 
-export function ArchitectureDiagram({ diagramKey }: { diagramKey: ArchitectureDiagramKey }) {
+export function ArchitectureDiagram({ diagramKey, calmMode = false }: { diagramKey: ArchitectureDiagramKey; calmMode?: boolean }) {
   const spec = DIAGRAMS[diagramKey];
   const uid = useId().replace(/:/g, '');
   const [zoomed, setZoomed] = useState(false);
+  const presence = usePresence(zoomed, calmMode ? 0 : 160);
 
   // Capture-phase Escape closes diagram lightbox without closing ProjectModal underneath
   useEffect(() => {
@@ -286,44 +287,33 @@ export function ArchitectureDiagram({ diagramKey }: { diagramKey: ArchitectureDi
 
   return (
     <>
-      <div className="relative overflow-hidden rounded-2xl border border-sky-200/15 bg-[#040917]/90">
-        <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-sky-200/10 bg-slate-950/60 px-4 py-2.5 text-xs">
+      <div className="relative overflow-hidden rounded-2xl border border-line bg-[#040917]/90">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-line-subtle bg-slate-950/60 px-4 py-2.5 text-xs" data-testid="diagram-header">
           <span className="font-mono text-slate-300">{spec.title}</span>
           <div className="flex items-center gap-2">
-            <span className="rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-300">{spec.badge}</span>
-            <button
-              type="button"
-              onClick={openZoom}
-              aria-label={`放大查看架构图：${spec.title}`}
-              className="inline-flex min-h-[28px] cursor-pointer items-center gap-1 rounded-full border border-sky-200/18 bg-slate-900/85 px-2.5 py-0.5 text-[11px] font-medium text-slate-200 transition hover:border-cyan-300/45 hover:text-cyan-100"
-            >
-              <Maximize2 className="h-3 w-3" aria-hidden="true" />
+            <span className="rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-0.5 font-mono text-micro text-emerald-300">{spec.badge}</span>
+            <Button size="sm" icon={Maximize2} iconClassName="h-3 w-3" onClick={openZoom} aria-label={`放大查看架构图：${spec.title}`} className="hover:border-cyan-300/45 hover:text-cyan-100">
               <span>放大</span>
-            </button>
+            </Button>
           </div>
         </div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto overscroll-x-contain">
           <DiagramSvg spec={spec} idPrefix={`inline-${uid}`} className="block h-auto min-w-[660px] w-full select-none sm:min-w-0" />
         </div>
-        <div className="border-t border-sky-200/10 bg-slate-950/50 px-3 py-1.5 text-center font-mono text-[10px] text-slate-400 sm:hidden">
+        <div className="border-t border-line-subtle bg-slate-950/50 px-3 py-1.5 text-center font-mono text-micro text-slate-400 sm:hidden">
           ← 左右滑动浏览完整架构，或点右上角放大检视 →
         </div>
       </div>
 
-      {zoomed && (
+      {presence.mounted && (
         <ModalShell
-          open={true} onClose={() => setZoomed(false)} ariaLabel={`全屏架构图：${spec.title}`} animated={true}
-          backdropClass="fixed inset-0 z-[70] flex items-center justify-center bg-[#020612]/88 p-3 backdrop-blur-md sm:p-6"
-          panelClass="relative flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-sky-200/22 bg-[#040917]/98 shadow-2xl"
+          onClose={() => setZoomed(false)} ariaLabel={`全屏架构图：${spec.title}`} state={presence.state}
+          layer="lightbox" size="xl" borderClass="border-line-strong"
         >
-          <div className="flex items-center justify-between gap-3 border-b border-sky-200/12 bg-slate-950/80 px-4 py-3 sm:px-6">
-            <div className="min-w-0">
-              <div className="truncate font-mono text-xs text-slate-200">{spec.title}</div>
-              <div className="mt-0.5 font-mono text-[10.5px] text-emerald-300">{spec.badge}</div>
-            </div>
-            <ModalCloseBtn onClick={() => setZoomed(false)} label="关闭架构图全屏预览" />
-          </div>
-          <div className="flex-1 overflow-auto p-3 sm:p-5">
+          <DialogHeader crumb={spec.badge} onClose={() => setZoomed(false)} closeLabel="关闭架构图全屏预览">
+            <div className="truncate font-mono text-xs text-slate-200">{spec.title}</div>
+          </DialogHeader>
+          <div className="flex-1 overflow-auto overscroll-contain bg-[#040917]/80 p-3 sm:p-5">
             <DiagramSvg spec={spec} idPrefix={`zoom-${uid}`} className="mx-auto block h-auto min-w-[780px] w-full select-none lg:min-w-0" />
           </div>
         </ModalShell>

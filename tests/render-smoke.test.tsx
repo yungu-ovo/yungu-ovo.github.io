@@ -31,6 +31,8 @@ describe('React component render smoke suite', () => {
     expect(html).toContain('关于本站的工程实现');
     expect(html).toMatch(/静谧模式|动态星空/);
     expect(html).toContain('动态星空');
+    expect(html).toContain('role="switch"');
+    expect(html).toContain('aria-checked="false"');
 
     for (const project of PROJECTS) {
       expect(html).toContain(project.nebula.shortName);
@@ -145,7 +147,7 @@ describe('React component render smoke suite', () => {
   });
 
   it('renders SiteEngineeringModal with updated spatial/starfield pillars and ?slots=1 notice without job-hunting wording', () => {
-    const html = renderToStaticMarkup(<SiteEngineeringModal open={true} onClose={() => {}} />);
+    const html = renderToStaticMarkup(<SiteEngineeringModal onClose={() => {}} />);
 
     expect(html).toContain('WebGL GLSL 银河与多星云着色器');
     expect(html).toContain('3D 轨道俯瞰星云引擎与程序化星系纹理');
@@ -204,12 +206,13 @@ describe('React component render smoke suite', () => {
       />,
     );
 
-    expect(hudHtml).toContain('bottom-[4.5rem] right-6');
-    expect(hudHtml).toContain('flex-nowrap items-center gap-2 whitespace-nowrap');
+    expect(hudHtml).toContain('data-testid="maintainer-pill"');
+    expect(hudHtml).toMatch(/class="[^"]*bottom-\[4\.5rem\][^"]*"[^>]*data-testid="maintainer-pill"/);
+    expect(hudHtml).toMatch(/class="[^"]*whitespace-nowrap[^"]*" data-testid="hud-footer-actions"/);
     expect(hudHtml).toContain('维护者补图模式 · 实景截图 0/12');
 
     const diagramHtml = renderToStaticMarkup(<ArchitectureDiagram diagramKey="globalcare" />);
-    expect(diagramHtml).toContain('flex flex-wrap items-center justify-between gap-1.5');
+    expect(diagramHtml).toMatch(/class="[^"]*flex-wrap[^"]*" data-testid="diagram-header"/);
     expect(diagramHtml).toContain('放大');
   });
 
@@ -243,5 +246,72 @@ describe('React component render smoke suite', () => {
     expect(wrapped).toHaveLength(2);
     expect(wrapped[0]).toBe('Glance 桌面组件');
     expect(wrapped[1]).toBe('本地提醒 · 快捷方式');
+  });
+
+  it('renders the directory as an accessible combobox + listbox with data-driven copy', () => {
+    const dirHtml = renderToStaticMarkup(
+      <StarfieldDirectory
+        open={true} activeTrack="all" exploredIds={new Set()}
+        onTrackChange={() => {}} onClose={() => {}} onSelectProject={() => {}} onOpenCapabilities={() => {}}
+      />,
+    );
+    expect(dirHtml).toContain('role="combobox"');
+    expect(dirHtml).toContain('role="listbox"');
+    expect(dirHtml).toContain('aria-activedescendant="dir-opt-capabilities"');
+    expect(dirHtml).toContain('role="option"');
+    expect(dirHtml).toContain(`${CAPABILITY_PILLARS.length} 大核心能力支柱`);
+    expect(dirHtml).toContain('aria-pressed="true"');
+  });
+
+  it('renders unified dialog breadcrumb, next-destination recommendation and completion state in ProjectModal', () => {
+    const p = getProjectBySlug('globalcare')!;
+    const html = renderToStaticMarkup(<ProjectModal project={p} maintainerMode={false} onClose={() => {}} onSelectProject={() => {}} onOpenCapabilities={() => {}} />);
+    expect(html).toContain('aria-label="当前位置"');
+    expect(html).toContain('aria-label="返回主星域"');
+    expect(html).toContain('data-testid="next-destination"');
+    expect(html).toContain('下一站推荐');
+    expect(html).not.toContain('data-testid="explore-complete"');
+
+    const allExplored = new Set(PROJECTS.map((x) => x.slug));
+    const doneHtml = renderToStaticMarkup(
+      <ProjectModal project={p} maintainerMode={false} exploredIds={allExplored} onClose={() => {}} onSelectProject={() => {}} onOpenCapabilities={() => {}} />,
+    );
+    expect(doneHtml).toContain('data-testid="explore-complete"');
+    expect(doneHtml).toContain(`已探索全部 ${PROJECTS.length} 片项目星云`);
+  });
+
+  it('uses proper tablist/tabpanel semantics only when multiple visual tabs exist, and focus-visible SVG constellation nodes', () => {
+    const sciagent = getProjectBySlug('sciagent')!;
+    const maintainerHtml = renderToStaticMarkup(<ProjectModal project={sciagent} maintainerMode={true} onClose={() => {}} />);
+    expect(maintainerHtml).toContain('role="tablist"');
+    expect(maintainerHtml).toContain('role="tabpanel"');
+    expect(maintainerHtml).toContain('aria-controls="pm-tabpanel"');
+
+    const capHtml = renderToStaticMarkup(
+      <CapabilitiesOverlay open={true} calmMode={false} onClose={() => {}} onOpenProject={() => {}} onOpenSiteEngineering={() => {}} />,
+    );
+    expect(capHtml).toContain('cluster-node');
+    expect(capHtml).toContain('cluster-focus');
+    expect(capHtml).not.toContain('role="tab"');
+  });
+
+  it('keeps CSS motion/layout invariants: flex-centred toast, dvh-only modals, calm-mode coverage', () => {
+    const rootDir = path.resolve(import.meta.dirname, '..');
+    const css = fs.readFileSync(path.join(rootDir, 'src', 'index.css'), 'utf8');
+    const toastKf = css.match(/@keyframes toastIn\s*\{[^}]*\}[^}]*\}/);
+    expect(toastKf).not.toBeNull();
+    expect(toastKf![0]).not.toContain('-50%');
+    expect(css).toContain('@custom-variant coarse');
+    expect(css).toMatch(/\[data-calm="true"\][^{]*\.panel-swap/);
+    expect(css).toContain('.depth-stage.is-swapping .depth-backdrop { animation: none; }');
+
+    const srcDir = path.join(rootDir, 'src');
+    const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
+      d.isDirectory() ? walk(path.join(dir, d.name)) : d.name.endsWith('.tsx') ? [path.join(dir, d.name)] : []);
+    for (const file of walk(srcDir)) {
+      const code = fs.readFileSync(file, 'utf8');
+      expect(code, file).not.toMatch(/\d+vh\]/);
+      expect(code, file).not.toContain('window.prompt');
+    }
   });
 });

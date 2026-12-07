@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject, type Point
 import { Check, Cpu, Lock, Sparkles } from 'lucide-react';
 import { CAPABILITIES_NEBULA } from '../../data/profile';
 import { PROJECTS } from '../../data/projects';
+import { PORTFOLIO_STATS } from '../../data/tracks';
 import type { NebulaAccent, ProjectTrack } from '../../types/portfolio';
 import { trackUxEvent } from '../../utils/uxTelemetry';
 import { ACCENT_UI } from '../ui';
@@ -18,7 +19,7 @@ interface LabelCache { vis: boolean; x: number; y: number; r: number; z: number;
 const NEBULA_LABELS: NebulaLabel[] = [
   {
     id: CAPABILITIES_NEBULA.id, code: CAPABILITIES_NEBULA.code, name: CAPABILITIES_NEBULA.title,
-    subtitle: CAPABILITIES_NEBULA.subtitle, metric: '8 大能力域 · 5 大星团', accent: CAPABILITIES_NEBULA.accent,
+    subtitle: CAPABILITIES_NEBULA.subtitle, metric: `${PORTFOLIO_STATS.pillars} 大能力域 · ${PORTFOLIO_STATS.clusters} 大星团`, accent: CAPABILITIES_NEBULA.accent,
     kind: 'core', isPublic: true, tracks: null, xPct: CAPABILITIES_NEBULA.x, yPct: CAPABILITIES_NEBULA.y,
   },
   ...PROJECTS.map<NebulaLabel>((p) => ({
@@ -45,12 +46,13 @@ export interface UniverseSceneProps {
   initialFocusId: string | null;
   exploredIds?: ReadonlySet<string>;
   onSelectNebula: (id: string) => void;
+  onPrefetchNebula?: (id: string) => void;
   onViewMovedChange?: (moved: boolean) => void;
   onResetNotice?: () => void;
 }
 
 export function UniverseScene({
-  engineRef, calmMode, activeTrack, interactive, initialFocusId, exploredIds, onSelectNebula, onViewMovedChange, onResetNotice,
+  engineRef, calmMode, activeTrack, interactive, initialFocusId, exploredIds, onSelectNebula, onPrefetchNebula, onViewMovedChange, onResetNotice,
 }: UniverseSceneProps) {
   const sectionRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -60,6 +62,7 @@ export function UniverseScene({
 
   const interactiveRef = useRef(interactive); interactiveRef.current = interactive;
   const selectRef = useRef(onSelectNebula); selectRef.current = onSelectNebula;
+  const prefetchRef = useRef(onPrefetchNebula); prefetchRef.current = onPrefetchNebula;
   const calmRef = useRef(calmMode); calmRef.current = calmMode;
   const viewMovedCbRef = useRef(onViewMovedChange); viewMovedCbRef.current = onViewMovedChange;
   const resetNoticeRef = useRef(onResetNotice); resetNoticeRef.current = onResetNotice;
@@ -276,9 +279,9 @@ export function UniverseScene({
               key={label.id} type="button" data-nebula-id={label.id} tabIndex={interactive ? 0 : -1}
               ref={(el) => { if (el) labelRefs.current.set(label.id, el); else labelRefs.current.delete(label.id); }}
               aria-label={label.kind === 'core' ? `探索星系：${label.name}` : `探索项目星云：${label.name} · ${label.subtitle}`}
-              onPointerEnter={() => engineRef.current?.setHovered(label.id)}
+              onPointerEnter={() => { engineRef.current?.setHovered(label.id); prefetchRef.current?.(label.id); }}
               onPointerLeave={() => engineRef.current?.setHovered(null)}
-              onFocus={() => engineRef.current?.setHovered(label.id)}
+              onFocus={() => { engineRef.current?.setHovered(label.id); prefetchRef.current?.(label.id); }}
               onBlur={() => engineRef.current?.setHovered(null)}
               onClick={(e) => { if (performance.now() < suppressClickUntilRef.current) e.preventDefault(); else selectRef.current(label.id); }}
               style={engineActive ? undefined : { left: `${label.xPct}%`, top: `${label.yPct}%`, width: 96, height: 96, transform: 'translate(-50%, -50%)' }}
@@ -295,17 +298,17 @@ export function UniverseScene({
                 </span>
                 <span className="flex items-center gap-1 sm:mt-0.5">
                   <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${acc.dot} sm:hidden`} aria-hidden="true" />
-                  <span className={`max-w-[104px] truncate text-[10.5px] leading-tight sm:max-w-[152px] sm:text-xs ${label.kind === 'spotlight' ? 'font-medium text-slate-100' : 'font-semibold text-white'}`}>{label.name}</span>
+                  <span className={`max-w-[104px] truncate text-micro leading-tight sm:max-w-[152px] sm:text-xs ${label.kind === 'spotlight' ? 'font-medium text-slate-100' : 'font-semibold text-white'}`}>{label.name}</span>
                   {explored && <Check className="h-2.5 w-2.5 shrink-0 text-emerald-300 sm:hidden" aria-hidden="true" />}
                 </span>
               </span>
               <span role="tooltip" className="nebula-tooltip">
                 <span className="flex items-center justify-between gap-2">
-                  <span className={`font-mono text-[10px] font-medium ${acc.text}`}>{KIND_LABEL[label.kind]}</span>
-                  {label.metric && <span className="truncate font-mono text-[10px] text-slate-300">{label.metric}</span>}
+                  <span className={`font-mono text-micro font-medium ${acc.text}`}>{KIND_LABEL[label.kind]}</span>
+                  {label.metric && <span className="truncate font-mono text-micro text-slate-300">{label.metric}</span>}
                 </span>
-                <span className="mt-1 line-clamp-2 block text-[11px] leading-relaxed text-slate-200">{label.subtitle}</span>
-                <span className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[10px]">
+                <span className="mt-1 line-clamp-2 block text-caption leading-relaxed text-slate-200">{label.subtitle}</span>
+                <span className="mt-1.5 flex items-center justify-between gap-2 font-mono text-micro">
                   <span className={dimmed ? 'text-amber-200/85' : 'text-emerald-300/95'}>
                     {dimmed ? '当前筛选轨道外 · 仍可点击进入 →' : '点击 · 景深推进进入星云 →'}
                   </span>

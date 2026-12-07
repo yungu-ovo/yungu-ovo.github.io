@@ -1,8 +1,38 @@
 @import "tailwindcss";
 
+/* Input-modality variants: touch sizing is decided by pointer precision, never by viewport width */
+@custom-variant coarse (@media (pointer: coarse));
+@custom-variant fine (@media (pointer: fine));
+
 @theme {
   --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, monospace;
+
+  /* Surface depth tiers (far → near) */
+  --color-void: #030712;
+  --color-hud: #040a1a;
+  --color-panel: #050d1f;
+
+  /* Hairline tiers — replaces 9 ad-hoc sky-200/xx opacities */
+  --color-line-subtle: rgb(186 230 253 / 0.1);
+  --color-line: rgb(186 230 253 / 0.15);
+  --color-line-strong: rgb(186 230 253 / 0.22);
+
+  /* Named micro type scale — replaces 9.5 / 10 / 10.2 / 10.5 / 11.5px one-offs */
+  --text-micro: 10.5px;
+  --text-micro--line-height: 1.35;
+  --text-caption: 11px;
+  --text-caption--line-height: 1.4;
+
+  /* Motion curves: enter decelerates, exit accelerates */
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-quart: cubic-bezier(0.5, 0, 0.75, 0);
+}
+
+:root {
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+  --dur-slow: 360ms;
 }
 
 @layer base {
@@ -10,13 +40,14 @@
   body { margin: 0; min-height: 100vh; background-color: transparent; overflow: hidden; }
   ::selection { background-color: rgba(46, 230, 166, 0.24); color: #ecfdf5; }
   ::-webkit-scrollbar { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-track { background: #030712; }
+  ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.24); border-radius: 9999px; }
   ::-webkit-scrollbar-thumb:hover { background: rgba(46, 230, 166, 0.42); }
-  button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
+  button:focus-visible, a:focus-visible, [tabindex]:focus-visible, input:focus-visible {
     outline: 2px solid rgba(46, 230, 166, 0.78);
     outline-offset: 2px;
   }
+  mark { background: transparent; color: inherit; }
 }
 
 .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -28,11 +59,16 @@
 
 .tabular-nums { font-variant-numeric: tabular-nums; }
 
+/* Tactile press feedback for every interactive primitive */
+.press { transition-property: color, background-color, border-color, box-shadow, opacity, transform; transition-duration: var(--dur-fast); transition-timing-function: var(--ease-out-expo); }
+.press:active:not(:disabled) { transform: scale(0.97); }
+
 .cosmic-card {
   background: linear-gradient(155deg, rgba(11, 20, 42, 0.78), rgba(5, 10, 24, 0.72));
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(148, 197, 255, 0.14);
+  border: 1px solid var(--color-line);
   box-shadow: 0 18px 46px -22px rgba(0, 0, 0, 0.85), inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+  transition: border-color var(--dur-slow) var(--ease-out-expo), box-shadow var(--dur-slow) var(--ease-out-expo);
 }
 
 .milkyway-divider {
@@ -57,7 +93,7 @@
 
 .universe-stage[data-interactive="true"] { cursor: grab; touch-action: none; }
 .universe-stage.is-dragging { cursor: grabbing; }
-.universe-labels { pointer-events: none; transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1); }
+.universe-labels { pointer-events: none; transition: opacity 320ms var(--ease-out-expo); }
 .universe-labels[data-hidden="true"] { opacity: 0; }
 .universe-labels[data-hidden="true"] .nebula-hit { pointer-events: none; }
 .nebula-hit { pointer-events: auto; will-change: transform; contain: layout style; }
@@ -96,6 +132,12 @@
 .nebula-hit:focus-visible .nebula-tooltip { opacity: 1; visibility: visible; }
 .universe-stage.is-dragging .nebula-tooltip { opacity: 0 !important; visibility: hidden !important; }
 
+/* SVG constellation nodes: visible keyboard focus ring (outline is unreliable on <g>) */
+.cluster-node { outline: none; }
+.cluster-focus { opacity: 0; transition: opacity var(--dur-fast) ease; }
+.cluster-node:focus-visible .cluster-focus { opacity: 1; }
+
+/* ---------- Keyframes ---------- */
 @keyframes depthBackdropIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes depthBackdropOut { from { opacity: 1; } to { opacity: 0; } }
 @keyframes depthPanelReveal {
@@ -110,28 +152,63 @@
   from { opacity: 0; transform: scale(0.96) translateY(10px); }
   to { opacity: 1; transform: scale(1) translateY(0); }
 }
-@keyframes toastIn {
-  from { opacity: 0; transform: translate(-50%, 10px) scale(0.96); }
-  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+@keyframes modalFadeOut {
+  from { opacity: 1; transform: scale(1) translateY(0); }
+  to { opacity: 0; transform: scale(0.97) translateY(6px); }
 }
+@keyframes sheetIn { from { opacity: 0.4; transform: translateY(48px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes sheetOut { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(40px); } }
+/* Pure vertical motion — the toast is centered by flex, never by translateX */
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes swapInNext { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes swapInPrev { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes swapInCross { from { opacity: 0; transform: translateY(12px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes flowDash { to { stroke-dashoffset: -28; } }
 @keyframes softPulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
 
-.depth-stage.is-revealing .depth-backdrop { animation: depthBackdropIn 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.depth-stage.is-revealing .depth-panel { animation: depthPanelReveal 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+/* ---------- Depth stage (3D flight ↔ overlay) ---------- */
+.depth-stage.is-revealing .depth-backdrop { animation: depthBackdropIn 320ms var(--ease-out-expo) both; }
+.depth-stage.is-revealing .depth-panel { animation: depthPanelReveal 380ms var(--ease-out-expo) both; }
 .depth-stage.is-concealing .depth-backdrop { animation: depthBackdropOut 240ms cubic-bezier(0.4, 0, 0.2, 1) both; pointer-events: none; }
 .depth-stage.is-concealing .depth-panel { animation: depthPanelConceal 240ms cubic-bezier(0.4, 0, 0.2, 1) both; }
-.cosmic-modal-backdrop { animation: depthBackdropIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.cosmic-modal-panel { animation: modalFadeIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.cosmic-toast { animation: toastIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+/* Overlay → overlay swap: backdrop stays put (no flash of sharp starfield) */
+.depth-stage.is-swapping .depth-backdrop { animation: none; }
+.depth-stage.is-swapping .depth-panel { animation: none; }
+.depth-stage.is-swapping[data-swap="cross"] .depth-panel { animation: swapInCross var(--dur-slow) var(--ease-out-expo) both; }
+.depth-panel { transition: border-color 520ms var(--ease-out-expo); }
+
+/* In-place content swap inside a persistent panel (keyed by slug) */
+.panel-swap[data-swap="next"] { animation: swapInNext var(--dur-base) var(--ease-out-expo) both; }
+.panel-swap[data-swap="prev"] { animation: swapInPrev var(--dur-base) var(--ease-out-expo) both; }
+
+/* ---------- Generic modal presence ---------- */
+.cosmic-modal-backdrop { animation: depthBackdropIn var(--dur-base) var(--ease-out-expo) both; }
+.cosmic-modal-panel { animation: modalFadeIn 280ms var(--ease-out-expo) both; }
+.cosmic-modal-backdrop[data-state="closed"] { animation: depthBackdropOut var(--dur-fast) var(--ease-in-quart) both; pointer-events: none; }
+.cosmic-modal-backdrop[data-state="closed"] .cosmic-modal-panel { animation: modalFadeOut var(--dur-fast) var(--ease-in-quart) both; }
+
+/* Mobile: modals present as bottom sheets */
+@media (max-width: 639px) {
+  .depth-stage.is-revealing .sheet-panel { animation-name: sheetIn; }
+  .depth-stage.is-concealing .sheet-panel { animation-name: sheetOut; }
+  .cosmic-modal-panel.sheet-panel { animation-name: sheetIn; }
+  .cosmic-modal-backdrop[data-state="closed"] .cosmic-modal-panel.sheet-panel { animation-name: sheetOut; }
+}
+
+.cosmic-toast { animation: toastIn var(--dur-base) var(--ease-out-expo) both; }
 .svg-flow-line { stroke-dasharray: 6 8; animation: flowDash 2.6s linear infinite; }
 .svg-star-pulse { animation: softPulse 3.4s ease-in-out infinite; }
 
 [data-calm="true"] .svg-flow-line, [data-calm="true"] .svg-star-pulse,
 [data-calm="true"] .depth-stage .depth-backdrop, [data-calm="true"] .depth-stage .depth-panel,
 [data-calm="true"] .cosmic-modal-backdrop, [data-calm="true"] .cosmic-modal-panel,
-[data-calm="true"] .cosmic-toast { animation: none !important; }
+[data-calm="true"] .panel-swap, [data-calm="true"] .cosmic-toast { animation: none !important; }
+[data-calm="true"] .press:active:not(:disabled) { transform: none; }
 @media (prefers-reduced-motion: reduce) {
   .svg-flow-line, .svg-star-pulse, .depth-stage .depth-backdrop, .depth-stage .depth-panel,
-  .cosmic-modal-backdrop, .cosmic-modal-panel, .cosmic-toast { animation: none !important; }
+  .cosmic-modal-backdrop, .cosmic-modal-panel, .panel-swap, .cosmic-toast { animation: none !important; }
+  .press:active:not(:disabled) { transform: none; }
 }
