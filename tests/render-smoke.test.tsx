@@ -216,6 +216,48 @@ describe('React component render smoke suite', () => {
     expect(diagramHtml).toContain('放大');
   });
 
+  it('prevents top HUD brand overlap and preserves 2xl rail alignment when reset-view expands', () => {
+    const movedHtml = renderToStaticMarkup(
+      <SpatialHud
+        activeTrack="all"
+        onTrackChange={() => {}}
+        calmMode={false}
+        onToggleCalmMode={() => {}}
+        maintainerMode={false}
+        slotStats={{ ready: 0, total: 12 }}
+        canResetView={true}
+        onResetView={() => {}}
+        onOpenCapabilities={() => {}}
+        onOpenDirectory={() => {}}
+        onOpenSiteEngineering={() => {}}
+      />,
+    );
+
+    expect(movedHtml).toMatch(/class="[^"]*min-w-0[^"]*overflow-hidden[^"]*" data-testid="hud-brand"/);
+    expect(movedHtml).toMatch(/<h1 class="[^"]*shrink-0[^"]*whitespace-nowrap[^"]*">yungu<\/h1>/);
+    expect(movedHtml).not.toContain(`(${PROFILE.handle})`);
+    expect(movedHtml).toMatch(/<p class="[^"]*truncate[^"]*" data-testid="hud-brand-sub">[^]*AI 全栈 &amp; AI Agent 工程师[^]*仰望星海，落地工程[^]*<\/p>/);
+    expect(movedHtml.match(/2xl:max-w-\[90rem\]/g)).toHaveLength(2);
+    expect(movedHtml).toContain('grid-cols-[1fr]');
+
+    const idleHtml = renderToStaticMarkup(
+      <SpatialHud
+        activeTrack="all"
+        onTrackChange={() => {}}
+        calmMode={false}
+        onToggleCalmMode={() => {}}
+        maintainerMode={false}
+        slotStats={{ ready: 0, total: 12 }}
+        canResetView={false}
+        onResetView={() => {}}
+        onOpenCapabilities={() => {}}
+        onOpenDirectory={() => {}}
+        onOpenSiteEngineering={() => {}}
+      />,
+    );
+    expect(idleHtml).toContain('grid-cols-[0fr]');
+  });
+
   it('renders semantic h1, StarfieldDirectory fast-scan index, adaptive 3-metric grid, and wraps long SVG subtitles cleanly', () => {
     const appHtml = renderToStaticMarkup(<App />);
     expect(appHtml).toContain('<h1 ');

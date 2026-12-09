@@ -66,24 +66,22 @@ export function SpatialHud({
 
   return (
     <>
-      <header className={`pointer-events-none fixed inset-x-0 top-0 z-30 pt-[env(safe-area-inset-top)] transition duration-300 ${retreatTop}`} aria-hidden={overlayOpen || undefined}>
-        <div className="mx-auto max-w-7xl px-3 pt-2.5 sm:px-6 sm:pt-3">
+      <header className={`pointer-events-none fixed inset-x-0 top-0 z-30 px-3 pt-[env(safe-area-inset-top)] transition duration-300 sm:px-6 ${retreatTop}`} aria-hidden={overlayOpen || undefined}>
+        <div className="mx-auto max-w-7xl pt-2.5 sm:pt-3 2xl:max-w-[90rem]">
           <div className={`${live} ${HUD_SURFACE} flex h-13 items-center justify-between gap-2 px-3 sm:px-4 lg:h-14`}>
-            <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex min-w-0 items-center gap-2.5 overflow-hidden" data-testid="hud-brand">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-400/35 bg-gradient-to-br from-emerald-400/20 via-cyan-400/10 to-violet-500/20 text-emerald-300 shadow-[0_0_14px_-4px_rgba(46,230,166,0.45)]">
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
               </span>
-              <div className="flex min-w-0 flex-col lg:flex-row lg:items-center lg:gap-2">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <h1 className="truncate text-sm font-bold tracking-tight text-white">{PROFILE.displayName}</h1>
-                  <span className="hidden font-mono text-caption text-slate-400 2xl:inline">({PROFILE.handle})</span>
-                  <span className="hidden text-slate-600 2xl:inline">·</span>
-                  <span className="hidden whitespace-nowrap text-xs text-slate-300 2xl:inline">{PROFILE.tagline}</span>
-                </div>
-                <span className="truncate text-micro font-medium text-emerald-300/90 lg:hidden">{PROFILE.roleBadge}</span>
-                <span className="hidden shrink-0 whitespace-nowrap rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-0.5 text-caption font-medium text-emerald-200 xl:inline-flex">
+              <div className="flex min-w-0 flex-col justify-center gap-0.5">
+                <h1 className="shrink-0 whitespace-nowrap text-sm font-bold leading-tight tracking-tight text-white">
+                  {PROFILE.displayName}
+                </h1>
+                <p className="truncate text-micro font-medium leading-tight text-emerald-300/90" data-testid="hud-brand-sub">
                   {PROFILE.roleBadge}
-                </span>
+                  <span className="hidden text-slate-500 2xl:inline" aria-hidden="true"> · </span>
+                  <span className="hidden font-normal text-slate-300 2xl:inline">{PROFILE.tagline}</span>
+                </p>
               </div>
             </div>
 
@@ -116,17 +114,19 @@ export function SpatialHud({
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {onResetView && (
                 <div
-                  className={`overflow-hidden transition-[max-width,opacity,margin] duration-(--dur-slow) ease-out-expo ${canResetView ? 'max-w-40 opacity-100' : '-mr-1.5 max-w-0 opacity-0 sm:-mr-2'}`}
+                  className={`grid transition-[grid-template-columns,opacity,margin] duration-(--dur-slow) ease-out-expo ${canResetView ? 'grid-cols-[1fr] opacity-100' : '-mr-1.5 grid-cols-[0fr] opacity-0 sm:-mr-2'}`}
                   aria-hidden={!canResetView || undefined}
                 >
-                  <button
-                    type="button" onClick={onResetView} tabIndex={canResetView ? 0 : -1} disabled={!canResetView}
-                    title="重置至默认俯瞰星空视角（快捷键 0 或双击空白处）" aria-label="重置俯瞰视角"
-                    className={buttonClass({ variant: 'accent', size: 'md' })}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span className="hidden xl:inline">重置视角</span>
-                  </button>
+                  <div className="min-w-0 overflow-hidden">
+                    <button
+                      type="button" onClick={onResetView} tabIndex={canResetView ? 0 : -1} disabled={!canResetView}
+                      title="重置至默认俯瞰星空视角（快捷键 0 或双击空白处）" aria-label="重置俯瞰视角"
+                      className={buttonClass({ variant: 'accent', size: 'md' })}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span className="hidden xl:inline">重置视角</span>
+                    </button>
+                  </div>
                 </div>
               )}
               <CalmSwitch on={calmMode} onToggle={onToggleCalmMode} />
@@ -180,7 +180,7 @@ export function SpatialHud({
       )}
 
       <footer className={`pointer-events-none fixed inset-x-0 bottom-0 z-30 hidden px-6 pb-4 transition duration-300 lg:flex ${retreatBottom}`} aria-hidden={overlayOpen || undefined}>
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4">
+        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 2xl:max-w-[90rem]">
           <div className={`${live} ${HUD_SURFACE} flex items-center gap-3 whitespace-nowrap px-3.5 py-2 text-xs`}>
             <span className="tabular-nums font-mono text-caption font-medium text-emerald-200">{FOOTER_METRIC_SUMMARY}</span>
             {exploredCount > 0 && (
